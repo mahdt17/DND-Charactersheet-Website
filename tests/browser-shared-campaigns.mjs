@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {createClient} from '@supabase/supabase-js';
 import {chromium} from 'playwright';
+import {checkBackdrop,checkPrivateImage,importFloorImage} from './browser-map-images.mjs';
 
 const url=process.env.VITE_SUPABASE_URL,key=process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 if(!['127.0.0.1','localhost'].includes(new URL(url).hostname))throw Error('This test requires a local Supabase instance.');
@@ -9,11 +10,13 @@ const appUrl=process.env.CAMPAIGN_TEST_URL;
 const password='Local-fixture-Password-42';
 const email=role=>role+'-'+Date.now()+'@example.com';
 const browser=await chromium.launch({headless:true});
+const fixtureClients=new Map();
 async function login(role) {
   const address=email(role);
   const auth=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
   const signup=await auth.auth.signUp({email:address,password});
   if(signup.error)throw signup.error;
+  fixtureClients.set(role,auth);
   const context=await browser.newContext();
   const page=await context.newPage();page.setDefaultTimeout(22000);
   page.on('pageerror',e=>console.error(role,e.message));
@@ -57,6 +60,8 @@ try {
   await maps.getByRole('combobox',{name:'Floor',exact:true}).locator('option:checked').filter({hasText:'Cellar (-15 ft)'}).waitFor({state:'attached'});
   await button(maps,'Draw room').click();
   await maps.getByRole('list',{name:'Rooms on floor'}).getByText(/20 × 20 ft/).waitFor();
+  const imagePath=await importFloorImage(dm,maps,fixtureClients.get('dm'),invite);
+  await checkPrivateImage(fixtureClients.get('player'),imagePath);
   const mapRequests=[];
   const countMapRequest=request=>{if(request.url().includes('/rpc/ledger_')&&request.url().includes('map'))mapRequests.push(request.url());};
   dm.on('request',countMapRequest);
@@ -197,6 +202,7 @@ try {
   assert.equal(await maps.getByLabel('Show 5-ft grid').isChecked(),false);
   assert.equal(await maps.getByLabel('Map zoom').inputValue(),'2');
   assert.equal(await maps.getByLabel('Snap clicks to 5 ft').isChecked(),true);
+  await checkBackdrop(dm);
   await drawings.getByText(/Polygon · 4 points/).waitFor();await stroke.waitFor();
   await button(drawings.getByRole('listitem').filter({hasText:'Polygon'}),'Erase drawing').click();
   await drawings.getByText(/Polygon/).waitFor({state:'hidden'});
@@ -235,6 +241,7 @@ try {
   await player.getByLabel('Invite code from your DM').fill(invite);
   await button(player,'Join and share sheet').click();
   await player.getByText('Sheet shared with your DM.',{exact:true}).waitFor();
+  await checkPrivateImage(fixtureClients.get('player'),imagePath);
   await dm.getByRole('button',{name:/Arden · Level 1 Fighter/}).click();
   const viewer=dm.getByRole('article',{name:'Live character sheet'});
   await viewer.locator('.sheet-layout .sheet-left .ability-grid').waitFor();

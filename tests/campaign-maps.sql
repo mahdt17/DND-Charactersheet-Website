@@ -132,4 +132,120 @@ begin
   perform public.ledger_prepare_map(c,'room',room,floor,shape);
   if public.ledger_map_floor(c,floor)->'rooms'<>'[]' then raise exception 'Late request resurrected an erased room'; end if;
 end $$;
+-- Exercise Storage policies with real JWT role settings. These object rows are
+-- metadata-only fixtures inside this rolled-back transaction. The browser test
+-- exercises actual WebP bytes through the Storage API.
+reset role;
+do $$ begin
+  if not exists(select from storage.buckets where id='ledger-map-images' and not public
+    and file_size_limit=2097152 and allowed_mime_types=array['image/webp']) then raise exception 'Invalid map image bucket limits'; end if;
+  if has_table_privilege('authenticated','ledger_private.map_images','SELECT') or
+    has_function_privilege('anon','public.ledger_claim_map_image_cleanup()','execute') then raise exception 'Private images granted'; end if;
+end $$;
+set local role authenticated;
+do $$
+declare c uuid:=current_setting('map.c')::uuid; floor uuid:=gen_random_uuid(); upper_floor uuid:=gen_random_uuid();
+  other_campaign uuid; hash text:=repeat('a',64); path text; unfilled text; malformed text;
+  cmd uuid:=gen_random_uuid(); reservation jsonb; actor text;
+begin
+  perform public.ledger_prepare_map(c,'scene',floor,null,'{"name":"Image fixture"}');
+  perform public.ledger_prepare_map(c,'floor',upper_floor,floor,'{"name":"Upper floor","elevation":10}');
+  if public.ledger_map_floor(c,floor)->'image' is distinct from '{"path":null,"scale":null,"revision":0,"commandId":null}'::jsonb then
+    raise exception 'Wrong initial image projection'; end if;
+  begin perform public.ledger_reserve_map_image(c,'../filename.webp'); raise exception 'Accepted source filename';
+  exception when raise_exception then if sqlerrm<>'Invalid image hash' then raise; end if; end;
+  reservation:=public.ledger_reserve_map_image(c,hash);
+  path:=reservation->>'path';
+  if reservation->'exists' is distinct from 'false'::jsonb or path not like c::text||'/%/'||hash||'.webp' or
+    reservation is distinct from public.ledger_reserve_map_image(c,hash) then raise exception 'Reservation replay mismatch'; end if;
+  unfilled:=public.ledger_reserve_map_image(c,repeat('b',64))->>'path';
+  begin perform public.ledger_set_map_image(c,floor,hash,1,0,cmd); raise exception 'Attached absent bytes';
+  exception when raise_exception then if sqlerrm<>'Map image unavailable' then raise; end if; end;
+  begin insert into storage.objects(bucket_id,name) values('ledger-map-images',path||'1'); raise exception 'Uploaded to unreserved path';
+  exception when insufficient_privilege then null; end;
+
+  malformed:=public.ledger_reserve_map_image(c,repeat('c',64))->>'path';
+  insert into storage.objects(bucket_id,name,metadata) values('ledger-map-images',malformed,'{"size":2097153,"mimetype":"image/webp"}');
+  begin perform public.ledger_set_map_image(c,floor,repeat('c',64),1,0,cmd); raise exception 'Attached oversized bytes';
+  exception when raise_exception then if sqlerrm<>'Map image unavailable' then raise; end if; end;
+  insert into storage.objects(bucket_id,name,metadata) values('ledger-map-images',path,'{"size":42,"mimetype":"image/webp"}');
+  if public.ledger_reserve_map_image(c,hash) is distinct from jsonb_build_object('path',path,'exists',true) then
+    raise exception 'Uploaded image was not reused'; end if;
+  update storage.objects set metadata='{}' where bucket_id='ledger-map-images' and name=path;
+  if found then raise exception 'Overwrote immutable map bytes'; end if;
+
+  perform public.ledger_set_map_image(c,floor,hash,null,0,cmd);
+  perform public.ledger_set_map_image(c,floor,hash,null,0,cmd);
+  if public.ledger_map_floor(c,floor)->'image' is distinct from jsonb_build_object('path',path,'revision',1,'scale',null,'commandId',cmd)
+    then raise exception 'Image attach or exact retry failed'; end if;
+  begin perform public.ledger_set_map_image(c,floor,hash,2,0,cmd); raise exception 'Replay changed scale';
+  exception when raise_exception then if sqlerrm<>'Map image changed. Refresh the floor.' then raise; end if; end;
+  begin perform public.ledger_set_map_image(c,floor,hash,2,0,gen_random_uuid()); raise exception 'Stale image change';
+  exception when raise_exception then if sqlerrm<>'Map image changed. Refresh the floor.' then raise; end if; end;
+  begin perform public.ledger_set_map_image(c,floor,hash,1001,1,gen_random_uuid()); raise exception 'Invalid image scale accepted';
+  exception when raise_exception then if sqlerrm<>'Invalid map image change' then raise; end if; end;
+  begin perform public.ledger_set_map_image(c,floor,null,1,1,gen_random_uuid()); raise exception 'Scale persisted without bytes';
+  exception when raise_exception then if sqlerrm<>'Invalid map image change' then raise; end if; end;
+  perform public.ledger_set_map_image(c,floor,hash,0.125,1,gen_random_uuid());
+  if public.ledger_map_floor(c,floor)#>>'{image,scale}' is distinct from '0.125' then raise exception 'Calibration failed'; end if;
+  perform public.ledger_set_map_image(c,upper_floor,hash,2,0,gen_random_uuid());
+  perform public.ledger_set_map_image(c,floor,null,null,2,gen_random_uuid());
+  if public.ledger_map_floor(c,floor)#>'{image,path}' is distinct from 'null'::jsonb or
+    public.ledger_map_floor(c,upper_floor)#>>'{image,path}' is distinct from path then raise exception 'Shared image detached from another floor'; end if;
+
+  insert into public.ledger_campaigns(name) values('Other image fixture') returning id into other_campaign;
+  perform public.ledger_prepare_map(other_campaign,'scene',other_campaign,null,'{"name":"Other image scene"}');
+  begin perform public.ledger_set_map_image(other_campaign,other_campaign,hash,1,0,cmd); raise exception 'Attached foreign campaign image';
+  exception when raise_exception then if sqlerrm<>'Map image unavailable' then raise; end if; end;
+  if public.ledger_reserve_map_image(other_campaign,hash)->>'path'=path then raise exception 'Cross-campaign path reused'; end if;
+  for i in 1..7 loop perform public.ledger_reserve_map_image(c,lpad(to_hex(i),64,'0')); end loop;
+  begin perform public.ledger_reserve_map_image(c,repeat('f',64)); raise exception 'Exceeded campaign image byte budget';
+  exception when raise_exception then if sqlerrm<>'Campaign image storage limit reached' then raise; end if; end;
+
+  foreach actor in array array['61260000-0000-4000-8000-000000000002','61260000-0000-4000-8000-000000000003'] loop
+    perform set_config('request.jwt.claim.sub',actor,true);
+    if exists(select from storage.objects where name=path and bucket_id='ledger-map-images') or
+      public.ledger_map_floor(c,upper_floor) is not null then raise exception 'Player or nonmember read private image'; end if;
+    begin insert into storage.objects(bucket_id,name) values('ledger-map-images',unfilled); raise exception 'Unauthorized image upload';
+    exception when insufficient_privilege then null; end;
+    begin perform public.ledger_reserve_map_image(c,hash); raise exception 'Unauthorized image reservation';
+    exception when raise_exception then if sqlerrm<>'Map image unavailable' then raise; end if; end;
+    begin perform public.ledger_set_map_image(c,upper_floor,null,null,1,cmd); raise exception 'Unauthorized image edit';
+    exception when raise_exception then if sqlerrm<>'Map image unavailable' then raise; end if; end;
+  end loop;
+  perform set_config('request.jwt.claim.sub','61260000-0000-4000-8000-000000000001',true);
+  if public.ledger_claim_map_image_cleanup()<>'[]' then raise exception 'Claimed an active reservation'; end if;
+  perform set_config('map.image_path',path,true);
+  perform set_config('map.image_unfilled',unfilled,true);
+  perform set_config('map.image_floor',upper_floor::text,true);
+end $$;
+reset role;
+-- Advance the lease clock just for these fixtures.
+update ledger_private.map_images set reserved_until=now()-interval '1 minute'
+  where path in (current_setting('map.image_path'),current_setting('map.image_unfilled'));
+set local role authenticated;
+do $$
+declare c uuid:=current_setting('map.c')::uuid; path text:=current_setting('map.image_path');
+  unfilled text:=current_setting('map.image_unfilled'); claimed jsonb; actor text;
+begin
+  claimed:=public.ledger_claim_map_image_cleanup();
+  if claimed is distinct from jsonb_build_array(unfilled) then raise exception 'Cleanup missed expired upload or claimed attached image'; end if;
+  begin insert into storage.objects(bucket_id,name) values('ledger-map-images',unfilled); raise exception 'Wrote to claimed reservation';
+  exception when insufficient_privilege then null; end;
+  foreach actor in array array['61260000-0000-4000-8000-000000000002','61260000-0000-4000-8000-000000000003'] loop
+    perform set_config('request.jwt.claim.sub',actor,true);
+    if public.ledger_claim_map_image_cleanup()<>'[]' then raise exception 'Foreign cleanup disclosed object keys'; end if;
+    perform public.ledger_finish_map_image_cleanup(array[unfilled]);
+  end loop;
+  perform set_config('request.jwt.claim.sub','61260000-0000-4000-8000-000000000001',true);
+  if public.ledger_claim_map_image_cleanup() is distinct from claimed then raise exception 'Unauthorized cleanup consumed claim'; end if;
+  perform public.ledger_finish_map_image_cleanup(array[unfilled]);
+  if public.ledger_reserve_map_image(c,repeat('b',64))->>'path'=unfilled then raise exception 'New upload reused a claimed path'; end if;
+  delete from public.ledger_campaigns where id=c;
+  if not found then raise exception 'Campaign deletion failed'; end if;
+  claimed:=public.ledger_claim_map_image_cleanup();
+  if not(claimed ? path) or jsonb_array_length(claimed)<>10 then raise exception 'Campaign deletion lost cleanup ownership'; end if;
+  perform public.ledger_finish_map_image_cleanup(array[path]);
+  if not(public.ledger_claim_map_image_cleanup() ? path) then raise exception 'Released slot while bytes still exist'; end if;
+end $$;
 rollback;

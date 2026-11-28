@@ -1,5 +1,6 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import Dialog from './Dialog';
+import MapImageEditor from './MapImageEditor';
 import {drawingPoint,floorWidth as width,floorDepth as depth,validBarrier,validRoom,roomBounds,roomHistoryAfterEdit,reconcileRoomHistory,
   appendSketchPoint,validSketch,sketchPointLimit,historyAfterChange} from './lib/mapDrawing.mjs';
 
@@ -47,13 +48,14 @@ function drawBarrier(ctx,barrier,preview=false){
   }
   ctx.restore();
 }
-function draw(canvas,rooms,grid,corner,ruler,passages,floorId,barriers,draft,roomPreview,sketches,sketchPreview){
+function draw(canvas,rooms,grid,corner,ruler,passages,floorId,barriers,draft,roomPreview,sketches,sketchPreview,backdrop,scale){
   const ctx=canvas.getContext('2d');
   if(!ctx)return;
   const colors=getComputedStyle(canvas);
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.save();
   ctx.scale(canvas.width/width,canvas.height/depth);
+  if(backdrop&&scale>0)ctx.drawImage(backdrop,0,0,backdrop.naturalWidth*scale,backdrop.naturalHeight*scale);
   if(grid){
     ctx.beginPath();
     for(let x=0;x<=width;x+=5){ctx.moveTo(x,0);ctx.lineTo(x,depth);}
@@ -89,6 +91,25 @@ function draw(canvas,rooms,grid,corner,ruler,passages,floorId,barriers,draft,roo
   ctx.restore();
 }
 const defaultView={sceneId:'',floorId:'',grid:true,snap:false,zoom:1};
+function useFloorBackdrop(api,path){
+  const [loaded,setLoaded]=useState(null),[attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    setLoaded(null);
+    if(!path)return;
+    let active=true,url;
+    async function load(){
+      const blob=await api.loadMapImage(path);
+      if(!active)return;
+      url=URL.createObjectURL(blob);
+      const node=new Image();node.src=url;
+      await node.decode();
+      if(active)setLoaded({path,node,url});
+    }
+    load().catch(()=>{if(active)setLoaded({path,error:'The map image could not be loaded.'});});
+    return ()=>{active=false;if(url)URL.revokeObjectURL(url);};
+  },[api,path,attempt]);
+  return {backdrop:path&&loaded?.path===path?loaded:null,reload:()=>{setLoaded(null);setAttempt(n=>n+1);}};
+}
 function readView(key){
   try{
     const saved=JSON.parse(localStorage.getItem(key))||{};
@@ -111,6 +132,8 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
   const [history,setHistory]=useState({undo:[],redo:[]});
   const [sketchHistory,setSketchHistory]=useState({undo:[],redo:[]});
   const [sketches,setSketches]=useState([]),[points,setPoints]=useState([]);
+  const [floorImage,setFloorImage]=useState(null);
+  const {backdrop,reload:reloadBackdrop}=useFloorBackdrop(api,floorImage?.path);
   const gesture=useRef(null);
   const unconfirmedSketches=useRef(new Map());
   const [refreshing,setRefreshing]=useState(false);
@@ -130,7 +153,12 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
   function recordSketch(change){
     setSketchHistory(h=>historyAfterChange(h,change.action,change.id,change.revision,change.revision+1,!change.visible,change.visible));
   }
+  function applyImage(floor){
+    const image=floor.image||null;
+    setFloorImage(current=>(current?.revision??0)>(image?.revision??0)?current:image);
+  }
   function applyFloor(floor){
+    applyImage(floor);
     for(const [key,change] of unconfirmedSketches.current){
       const saved=floor.sketches?.find(s=>s.id===change.id);
       if(saved&&(change.draft||saved.lastCommand===key)){
@@ -152,8 +180,8 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
     return ()=>{active=false;};
   },[api,campaignId,id,retry]);
   useEffect(()=>{
-    if(canvas.current)draw(canvas.current,rooms||[],grid,corner,tool==='measure'?ruler:null,passages,id,barriers,drawingBarrier?{...segment,kind:tool}:null,editing?room:null,sketches,drawingSketch?{kind:tool,points}:null);
-  },[rooms,grid,corner,tool,ruler,passages,id,barriers,drawingBarrier,segment,editing,room,sketches,drawingSketch,points]);
+    if(canvas.current)draw(canvas.current,rooms||[],grid,corner,tool==='measure'?ruler:null,passages,id,barriers,drawingBarrier?{...segment,kind:tool}:null,editing?room:null,sketches,drawingSketch?{kind:tool,points}:null,backdrop?.node,floorImage?.scale);
+  },[rooms,grid,corner,tool,ruler,passages,id,barriers,drawingBarrier,segment,editing,room,sketches,drawingSketch,points,backdrop,floorImage]);
   useLayoutEffect(()=>{
     const view=viewport.current,center=viewCenter.current;
     if(!view||!center)return;
@@ -167,7 +195,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
     updateView({zoom:next});
   }
   function point(event){
-    if(lock.current)return;
+    if(lock.current||tool==='image')return;
     const {x,y}=drawingPoint(event.clientX,event.clientY,event.currentTarget.getBoundingClientRect(),snap);
     if(tool==='freehand')return;
     if(tool==='polygon'){setPoints(p=>appendSketchPoint(p,[x,y],false));return;}
@@ -256,6 +284,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
         {action==='undo'?'Undo room edit':'Redo room edit'}</button>)}
       <label className="l-field">Tool<select aria-label="Map tool" disabled={busy} value={tool} onChange={e=>{if(editing)resetRoom();gesture.current=null;setPoints([]);setTool(e.target.value);setCorner(null);setSegment(emptyBarrier);}}>
         <option value="freehand">Freehand</option><option value="polygon">Polygon</option>
+        <option value="image">Map image</option>
         <option value="room">Draw room</option><option value="wall">Draw wall</option><option value="door">Draw door</option><option value="measure">Measure distance</option>{otherFloors.length>0&&<option value="passage">Connect floors</option>}</select></label>
       <label className="l-field">Zoom<select aria-label="Map zoom" value={zoom} onChange={e=>changeZoom(Number(e.target.value))}>
         {[1,1.5,2,3].map(z=><option key={z} value={z}>{z*100}%</option>)}</select></label>
@@ -264,7 +293,13 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
         <canvas ref={canvas} width={800} height={600} style={{width:zoom*100+'%',touchAction:tool==='freehand'?'none':undefined}} className="map-drawing-board" aria-label="Floor drawing" aria-disabled={busy} onClick={point}
           onPointerDown={stroke} onPointerMove={stroke} onPointerUp={stroke} onPointerCancel={stroke} onLostPointerCapture={stroke}/>
       </div>
-      {drawingSketch?<SketchControls key={tool} kind={tool} points={points} setPoints={setPoints} busy={busy}
+      {backdrop?.error&&<p role="alert">{backdrop.error} <button type="button" className="l-button" onClick={reloadBackdrop}>Retry image</button></p>}
+      {tool==='image'?<MapImageEditor api={api} campaignId={campaignId} floorId={id} image={floorImage}
+        savedUrl={backdrop?.url||''} onSaved={async()=>{
+          const floor=await api.mapFloor(campaignId,id);
+          if(!floor)throw Error('Floor unavailable');
+          applyImage(floor);
+        }}/>:drawingSketch?<SketchControls key={tool} kind={tool} points={points} setPoints={setPoints} busy={busy}
         save={()=>change('sketch',null,{kind:tool,points})}/>:drawingBarrier?<form onSubmit={e=>{e.preventDefault();void change('barrier',null,{kind:tool,...segment});}}>
         <fieldset disabled={busy}><legend>{tool==='door'?'Door':'Wall'} endpoints</legend>
           <p>{corner?'Choose the second endpoint.':'Choose two points on the floor or enter their coordinates in feet.'}</p>

@@ -4,6 +4,9 @@ on:
     paths:
       - 'src/LiveCombat.jsx'
       - 'src/CampaignMaps.jsx'
+      - 'src/MapImageEditor.jsx'
+      - 'src/lib/mapImage.mjs'
+      - 'tests/*map-image*.mjs'
       - 'src/lib/mapDrawing.mjs'
       - 'tests/map-drawing.mjs'
       - 'supabase/campaign_maps.sql'
@@ -40,7 +43,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: node --test tests/campaign-sync.mjs tests/map-drawing.mjs
+      - run: node --test tests/campaign-sync.mjs tests/map-drawing.mjs tests/map-image.mjs tests/map-image-service.mjs
       - run: npm ci
       - uses: supabase/setup-cli@v1
         with:
@@ -48,7 +51,7 @@ jobs:
       - name: Start isolated campaign backend
         run: |
           supabase init
-          supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor > /dev/null
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor > /dev/null
       - name: Check access policies and play two accounts
         env:
           CAMPAIGN_TEST_URL: http://127.0.0.1:4173/DND-Charactersheet-Website/

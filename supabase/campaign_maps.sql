@@ -6,13 +6,36 @@ create table ledger_private.scenes (
   created_at timestamptz not null default now()
 );
 create index scenes_campaign_idx on ledger_private.scenes(campaign_id,created_at);
+-- A slot reserves space for one 2 MiB WebP. Keep its owner and immutable path
+-- after campaign deletion so the DM can remove bytes through the Storage API.
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+values ('ledger-map-images','ledger-map-images',false,2097152,array['image/webp']);
+
+create table ledger_private.map_images (
+  path text primary key,
+  campaign_id uuid references public.ledger_campaigns(id) on delete set null,
+  owner_id uuid not null,
+  content_hash text not null check(content_hash ~ '^[0-9a-f]{64}$'),
+  reserved_until timestamptz not null,
+  cleanup_claimed boolean not null default false
+);
+create unique index map_images_active_hash on ledger_private.map_images(campaign_id,content_hash)
+  where not cleanup_claimed;
+create index map_images_owner_idx on ledger_private.map_images(owner_id);
+alter table ledger_private.map_images enable row level security;
+revoke all on ledger_private.map_images from public,anon,authenticated;
 create table ledger_private.scene_floors (
   id uuid primary key,
   scene_id uuid not null references ledger_private.scenes(id) on delete cascade,
   name text not null check (length(trim(name)) between 1 and 100),
+  image_path text references ledger_private.map_images(path),
+  image_scale numeric check(image_scale is null or (image_scale>0 and image_scale<=1000 and image_path is not null)),
+  image_revision integer not null default 0,
+  image_command uuid,
   elevation_ft integer not null check(elevation_ft between -100000 and 100000),
   created_at timestamptz not null default now()
 );
+create index scene_floors_image_idx on ledger_private.scene_floors(image_path) where image_path is not null;
 create index scene_floors_scene_idx on ledger_private.scene_floors(scene_id,elevation_ft);
 create function ledger_private.valid_sketch_points(kind text, points jsonb) returns boolean
 language plpgsql immutable strict set search_path='' as $$
@@ -101,7 +124,8 @@ $$;
 
 create function public.ledger_map_floor(p_campaign uuid,p_floor uuid)
 returns jsonb language sql stable security definer set search_path='' as $$
- select jsonb_build_object('id',f.id,'rooms',(select coalesce(jsonb_agg(jsonb_build_object(
+ select jsonb_build_object('id',f.id,'image',jsonb_build_object('path',f.image_path,'scale',f.image_scale,
+   'revision',f.image_revision,'commandId',f.image_command),'rooms',(select coalesce(jsonb_agg(jsonb_build_object(
    'id',r.id,'x',r.x_ft,'y',r.y_ft,'width',r.width_ft,'depth',r.depth_ft,'revision',r.revision) order by r.id),'[]')
    from ledger_private.scene_rooms r where r.floor_id=f.id and not r.erased),
    'sketches',(select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'revision',s.revision,'visible',s.visible,'lastCommand',s.last_command)
@@ -256,3 +280,139 @@ begin
 end $$;
 revoke all on function public.ledger_prepare_map(uuid,text,uuid,uuid,jsonb), public.ledger_map_catalog(uuid), public.ledger_map_floor(uuid,uuid) from public,anon;
 grant execute on function public.ledger_prepare_map(uuid,text,uuid,uuid,jsonb), public.ledger_map_catalog(uuid), public.ledger_map_floor(uuid,uuid) to authenticated;
+
+-- Storage policies use definer functions because clients have no direct access
+-- to private image reservations. SELECT also permits cleanup of claimed keys.
+create function ledger_private.map_image_access(p_path text,p_action text) returns boolean
+language sql stable security definer set search_path='' as $$
+  select exists(select from ledger_private.map_images a where a.path=p_path and a.owner_id=auth.uid()
+    and case p_action
+      when 'remove' then a.cleanup_claimed
+      when 'read' then a.cleanup_claimed or exists(select from public.ledger_campaigns c where c.id=a.campaign_id and c.dm_id=auth.uid())
+      when 'insert' then not a.cleanup_claimed and a.reserved_until>statement_timestamp()
+        and exists(select from public.ledger_campaigns c where c.id=a.campaign_id and c.dm_id=auth.uid())
+      else false end)
+$$;
+revoke all on function ledger_private.map_image_access(text,text) from public,anon;
+grant execute on function ledger_private.map_image_access(text,text) to authenticated;
+create policy ledger_map_image_select on storage.objects for select to authenticated
+  using (bucket_id='ledger-map-images' and ledger_private.map_image_access(name,'read'));
+create policy ledger_map_image_insert on storage.objects for insert to authenticated
+  with check (bucket_id='ledger-map-images' and ledger_private.map_image_access(name,'insert'));
+create policy ledger_map_image_delete on storage.objects for delete to authenticated
+  using (bucket_id='ledger-map-images' and ledger_private.map_image_access(name,'remove'));
+
+-- Storage can authorize a request before uploading bytes. Serialize its actual
+-- metadata commit with cleanup, including uploads already in flight at expiry.
+create function ledger_private.check_map_image_write() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+  if tg_op='UPDATE' and old.bucket_id='ledger-map-images' then
+    if (new.bucket_id,new.name,new.version) is distinct from (old.bucket_id,old.name,old.version) then
+      raise exception 'Map images are immutable';
+    end if;
+    return new;
+  end if;
+  perform 1 from ledger_private.map_images where path=new.name and campaign_id is not null
+    and not cleanup_claimed and reserved_until>clock_timestamp() for share;
+  if not found then raise exception 'Map image reservation expired'; end if;
+  return new;
+end $$;
+revoke all on function ledger_private.check_map_image_write() from public,anon,authenticated;
+create trigger ledger_map_image_check_insert after insert on storage.objects for each row
+  when (new.bucket_id='ledger-map-images') execute function ledger_private.check_map_image_write();
+create trigger ledger_map_image_check_update after update of bucket_id,name,version on storage.objects for each row
+  when (old.bucket_id='ledger-map-images' or new.bucket_id='ledger-map-images') execute function ledger_private.check_map_image_write();
+
+create function ledger_private.map_image_uploaded(p_path text) returns boolean
+language sql stable security definer set search_path='' as $$
+  select exists(select from storage.objects o where o.bucket_id='ledger-map-images' and o.name=p_path
+    and o.metadata->>'mimetype'='image/webp'
+    and case when o.metadata->>'size' ~ '^[0-9]{1,7}$' then (o.metadata->>'size')::int between 1 and 2097152 else false end)
+$$;
+revoke all on function ledger_private.map_image_uploaded(text) from public,anon,authenticated;
+
+create function public.ledger_reserve_map_image(p_campaign uuid,p_hash text) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare object_path text;
+begin
+  perform 1 from public.ledger_campaigns where id=p_campaign and dm_id=auth.uid() for update;
+  if not found then raise exception 'Map image unavailable'; end if;
+  if p_hash is null or p_hash !~ '^[0-9a-f]{64}$' then raise exception 'Invalid image hash'; end if;
+
+  update ledger_private.map_images set reserved_until=clock_timestamp()+interval '15 minutes'
+    where campaign_id=p_campaign and content_hash=p_hash and not cleanup_claimed and owner_id=auth.uid()
+    returning path into object_path;
+  if not found then
+    -- Count claimed slots until the backing object has actually been removed.
+    if (select count(*) from ledger_private.map_images where campaign_id=p_campaign)>=10 then
+      raise exception 'Campaign image storage limit reached';
+    end if;
+    -- A fresh incarnation keeps delayed removes away from a later reimport.
+    object_path:=p_campaign::text||'/'||gen_random_uuid()::text||'/'||p_hash||'.webp';
+    insert into ledger_private.map_images(path,campaign_id,owner_id,content_hash,reserved_until)
+      values(object_path,p_campaign,auth.uid(),p_hash,clock_timestamp()+interval '15 minutes');
+  end if;
+  return jsonb_build_object('path',object_path,'exists',ledger_private.map_image_uploaded(object_path));
+end $$;
+
+create function public.ledger_set_map_image(p_campaign uuid,p_floor uuid,p_hash text,p_scale numeric,p_revision int,p_command uuid)
+returns void language plpgsql security definer set search_path='' as $$
+declare floor_row ledger_private.scene_floors%rowtype; object_path text;
+begin
+  perform 1 from public.ledger_campaigns where id=p_campaign and dm_id=auth.uid() for update;
+  if not found then raise exception 'Map image unavailable'; end if;
+  select f.* into floor_row from ledger_private.scene_floors f join ledger_private.scenes s on s.id=f.scene_id
+    where f.id=p_floor and s.campaign_id=p_campaign;
+  if not found then raise exception 'Map image unavailable'; end if;
+  if p_revision is null or p_revision<0 or p_command is null or
+    (p_hash is not null and p_hash !~ '^[0-9a-f]{64}$') or
+    (p_scale is not null and (p_hash is null or not(p_scale>0 and p_scale<=1000))) then
+    raise exception 'Invalid map image change';
+  end if;
+  if p_hash is not null then
+    select path into object_path from ledger_private.map_images where campaign_id=p_campaign
+      and owner_id=auth.uid() and content_hash=p_hash and not cleanup_claimed for update;
+    if not found or not ledger_private.map_image_uploaded(object_path) then raise exception 'Map image unavailable'; end if;
+  end if;
+  if floor_row.image_revision=p_revision::bigint+1 and floor_row.image_command=p_command
+    and (floor_row.image_path,floor_row.image_scale) is not distinct from (object_path,p_scale) then return; end if;
+  if floor_row.image_revision<>p_revision or floor_row.image_command=p_command then
+    raise exception 'Map image changed. Refresh the floor.';
+  end if;
+  update ledger_private.scene_floors set image_path=object_path,image_scale=p_scale,
+    image_revision=image_revision+1,image_command=p_command where id=p_floor;
+end $$;
+
+create function public.ledger_claim_map_image_cleanup() returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare object_path text; paths text[]:='{}';
+begin
+  for object_path in select a.path from ledger_private.map_images a where a.owner_id=auth.uid()
+    and (a.cleanup_claimed or a.campaign_id is null or a.reserved_until<=clock_timestamp())
+    and not exists(select from ledger_private.scene_floors f where f.image_path=a.path)
+    order by a.path limit 100 for update of a skip locked
+  loop
+    -- Recheck with a fresh snapshot after locking the reservation. A floor
+    -- might have attached between the candidate scan and acquisition of its lock.
+    update ledger_private.map_images a set cleanup_claimed=true where a.path=object_path
+      and (a.cleanup_claimed or a.campaign_id is null or a.reserved_until<=clock_timestamp())
+      and not exists(select from ledger_private.scene_floors f where f.image_path=a.path);
+    if found then paths:=array_append(paths,object_path); end if;
+  end loop;
+  return to_jsonb(paths);
+end $$;
+
+create function public.ledger_finish_map_image_cleanup(p_paths text[]) returns void
+language plpgsql security definer set search_path='' as $$
+begin
+  -- The client removes bytes with the Storage API. Drop only our own slot,
+  -- and only after the Storage metadata confirms that removal has completed.
+  delete from ledger_private.map_images a where a.path=any(p_paths) and a.owner_id=auth.uid() and a.cleanup_claimed
+    and not exists(select from storage.objects o where o.bucket_id='ledger-map-images' and o.name=a.path);
+end $$;
+
+revoke all on function public.ledger_reserve_map_image(uuid,text),public.ledger_set_map_image(uuid,uuid,text,numeric,int,uuid),
+  public.ledger_claim_map_image_cleanup(),public.ledger_finish_map_image_cleanup(text[]) from public,anon;
+grant execute on function public.ledger_reserve_map_image(uuid,text),public.ledger_set_map_image(uuid,uuid,text,numeric,int,uuid),
+  public.ledger_claim_map_image_cleanup(),public.ledger_finish_map_image_cleanup(text[]) to authenticated;

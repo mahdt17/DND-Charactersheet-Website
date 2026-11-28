@@ -13,6 +13,42 @@ export function campaignService(client,userId) {
   const sheets=()=>client.from('ledger_campaign_sheets');
   const channels=new Map();
   const encounterReads=new Map();
+  const mapImages=()=>client.storage.from('ledger-map-images');
+
+  // A claim fixes the object's generation before Storage removes its bytes.
+  // Unfinished claims remain available on a later visit, including after a campaign is deleted.
+  async function cleanupMapImages() {
+    try {
+      let paths;
+      const attempted=new Set();
+      do {
+        paths=await result(client.rpc('ledger_claim_map_image_cleanup'));
+        if(!paths.length||paths.some(path=>attempted.has(path)))return;
+        paths.forEach(path=>attempted.add(path));
+        await result(mapImages().remove(paths));
+        await result(client.rpc('ledger_finish_map_image_cleanup',{p_paths:paths}));
+      } while(paths.length===100);
+    } catch {
+      // Cleanup is opportunistic. A failed cleanup must not invalidate a committed edit.
+    }
+  }
+
+  async function uploadMapImage(campaign,hash,blob) {
+    if(blob.type!=='image/webp'||!blob.size||blob.size>2*1024*1024)
+      throw Error('Map images must be WebP files of at most 2 MiB.');
+    await cleanupMapImages();
+    const reserve=()=>result(client.rpc('ledger_reserve_map_image',{p_campaign:campaign,p_hash:hash}));
+    const reservation=await reserve();
+    if(reservation.exists)return;
+    try {
+      await result(mapImages().upload(reservation.path,blob,{contentType:'image/webp',upsert:false}));
+    } catch(error) {
+      // A competing tab may have uploaded the bytes, or Storage's reply may have been lost.
+      const confirmed=await reserve().catch(()=>null);
+      if(!confirmed?.exists||confirmed.path!==reservation.path)throw error;
+    }
+  }
+
   return {
     userId,
     async list() {
@@ -25,8 +61,10 @@ export function campaignService(client,userId) {
     start(name) {
       return result(campaigns().insert({name:name.trim()}).select(fields).single());
     },
-    removeCampaign(id) {
-      return result(campaigns().delete().eq('id',id).eq('dm_id',userId).select('id').single());
+    async removeCampaign(id) {
+      const removed=await result(campaigns().delete().eq('id',id).eq('dm_id',userId).select('id').single());
+      await cleanupMapImages();
+      return removed;
     },
     assign(code,characterId) {
       return result(sheets().insert({campaign_id:code.trim(),character_id:characterId}));
@@ -57,8 +95,21 @@ export function campaignService(client,userId) {
       const row=await result(sheets().select('campaign_id').eq('user_id',userId).eq('character_id',characterId).maybeSingle());
       return row?.campaign_id||'';
     },
-    mapCatalog(id) { return result(client.rpc('ledger_map_catalog',{p_campaign:id})); },
+    mapCatalog(id) {
+      void cleanupMapImages();
+      return result(client.rpc('ledger_map_catalog',{p_campaign:id}));
+    },
     mapFloor(id,floor) { return result(client.rpc('ledger_map_floor',{p_campaign:id,p_floor:floor})); },
+    loadMapImage(path) { return result(mapImages().download(path)); },
+    async saveMapImage(campaign,floor,{hash,blob,scale,revision,commandId}) {
+      if((hash!==null&&(typeof hash!=='string'||!/^[0-9a-f]{64}$/.test(hash)))||(hash===null&&blob))
+        throw Error('Invalid map image fingerprint.');
+      if(blob)await uploadMapImage(campaign,hash,blob);
+      await result(client.rpc('ledger_set_map_image',{
+        p_campaign:campaign,p_floor:floor,p_hash:hash,p_scale:hash===null?null:scale??null,p_revision:revision,p_command:commandId,
+      }));
+      if(blob||hash===null)await cleanupMapImages();
+    },
     prepareMap(campaign,operation,id,parent,value) {
       return result(client.rpc('ledger_prepare_map',{p_campaign:campaign,p_operation:operation,p_id:id,p_parent:parent,p_value:value}));
     },
