@@ -1,6 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import Dialog from './Dialog';
 import MapImageEditor from './MapImageEditor';
+import {fitImageScale} from './lib/mapImage.mjs';
 import {drawingPoint,floorWidth as width,floorDepth as depth,validBarrier,validRoom,roomBounds,roomHistoryAfterEdit,reconcileRoomHistory,
   appendSketchPoint,validSketch,sketchPointLimit,historyAfterChange} from './lib/mapDrawing.mjs';
 
@@ -55,7 +56,10 @@ function draw(canvas,rooms,grid,corner,ruler,passages,floorId,barriers,draft,roo
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.save();
   ctx.scale(canvas.width/width,canvas.height/depth);
-  if(backdrop&&scale>0)ctx.drawImage(backdrop,0,0,backdrop.naturalWidth*scale,backdrop.naturalHeight*scale);
+  if(backdrop){
+    const feetPerPixel=scale??fitImageScale(backdrop.naturalWidth,backdrop.naturalHeight);
+    ctx.drawImage(backdrop,0,0,backdrop.naturalWidth*feetPerPixel,backdrop.naturalHeight*feetPerPixel);
+  }
   if(grid){
     ctx.beginPath();
     for(let x=0;x<=width;x+=5){ctx.moveTo(x,0);ctx.lineTo(x,depth);}
@@ -103,7 +107,7 @@ function useFloorBackdrop(api,path){
       url=URL.createObjectURL(blob);
       const node=new Image();node.src=url;
       await node.decode();
-      if(active)setLoaded({path,node,url});
+      if(active)setLoaded({path,node,url,blob});
     }
     load().catch(()=>{if(active)setLoaded({path,error:'The map image could not be loaded.'});});
     return ()=>{active=false;if(url)URL.revokeObjectURL(url);};
@@ -295,7 +299,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
       </div>
       {backdrop?.error&&<p role="alert">{backdrop.error} <button type="button" className="l-button" onClick={reloadBackdrop}>Retry image</button></p>}
       {tool==='image'?<MapImageEditor api={api} campaignId={campaignId} floorId={id} image={floorImage}
-        savedUrl={backdrop?.url||''} onSaved={async()=>{
+        savedUrl={backdrop?.url||''} savedBlob={backdrop?.blob} onSaved={async()=>{
           const floor=await api.mapFloor(campaignId,id);
           if(!floor)throw Error('Floor unavailable');
           applyImage(floor);

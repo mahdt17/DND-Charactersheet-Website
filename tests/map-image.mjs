@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {fitImageScale,calibrationScale,previewPixel,rasterHeader,prepareMapImage,maxMapImageBytes} from '../src/lib/mapImage.mjs';
+import {fitImageScale,calibrationScale,imageDraftStatus,previewPixel,rasterHeader,prepareMapImage,maxMapImageBytes} from '../src/lib/mapImage.mjs';
 
 function png(width,height){
   const bytes=Buffer.alloc(33);
@@ -14,6 +14,20 @@ function png(width,height){
 test('the default fit preserves aspect ratio inside the 200 by 150 foot floor',()=>{
   assert.equal(fitImageScale(400,200),.5);
   assert.equal(fitImageScale(100,600),.25);
+});
+
+test('drafts only clear for their confirmed command on the expected revision',()=>{
+  const other={revision:4,path:'replacement.webp',commandId:'other'};
+  assert.equal(imageDraftStatus(null,other),'idle');
+  assert.equal(imageDraftStatus(4,other,'mine'),'current');
+  assert.equal(imageDraftStatus(5,other,'mine'),'stale');
+  assert.equal(imageDraftStatus(3,other,'mine'),'conflict');
+  assert.equal(imageDraftStatus(3,{...other,path:null},undefined),'conflict');
+  assert.equal(imageDraftStatus(3,{...other,commandId:'mine'},'mine'),'confirmed');
+  assert.equal(imageDraftStatus(2,{...other,commandId:'mine'},'mine'),'conflict');
+  // Reapply rebases the retained draft. Its next save gets a fresh command.
+  assert.equal(imageDraftStatus(other.revision,other,undefined),'current');
+  assert.equal(imageDraftStatus(other.revision,{revision:5,commandId:'reapplied'},'reapplied'),'confirmed');
 });
 
 test('calibration uses the Euclidean distance in stored pixels',()=>{

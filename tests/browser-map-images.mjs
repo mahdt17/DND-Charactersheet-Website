@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 
 export async function checkBackdrop(page) {
   await page.waitForFunction(()=>{
@@ -30,9 +30,12 @@ export async function importFloorImage(page,maps,client,campaign) {
     await maps.getByLabel('Import map image').setInputFiles({
       name:'Cellar.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')
     });
-    await maps.getByLabel('Calibrate image').check();
-    for(const [label,value] of [['Point A X (px)',0],['Point A Y (px)',0],['Point B X (px)',40],['Point B Y (px)',30],['Known distance (ft)',25]])
-      await maps.getByLabel(label,{exact:true}).fill(String(value));
+    async function calibrate(){
+      await maps.getByLabel('Calibrate image').check();
+      for(const [label,value] of [['Point A X (px)',0],['Point A Y (px)',0],['Point B X (px)',40],['Point B Y (px)',30],['Known distance (ft)',25]])
+        await maps.getByLabel(label,{exact:true}).fill(String(value));
+    }
+    await calibrate();
     assert.equal(await maps.getByLabel('Map image scale').innerText(),'0.5 ft/px');
     assert.deepEqual(writes,[]);
     await maps.getByRole('button',{name:'Save map image'}).click();
@@ -47,6 +50,28 @@ export async function importFloorImage(page,maps,client,campaign) {
     assert(download.data.size<=2*1024*1024);
     const hash=createHash('sha256').update(Buffer.from(await download.data.arrayBuffer())).digest('hex');
     assert(data.image.path.endsWith('/'+hash+'.webp'));
+    await calibrate();
+    const otherSession=await client.rpc('ledger_set_map_image',{
+      p_campaign:campaign,p_floor:floor,p_hash:hash,p_scale:null,p_revision:data.image.revision,p_command:randomUUID()
+    });
+    assert.ifError(otherSession.error);
+    const save=maps.getByRole('button',{name:'Save map image'});
+    await save.click();
+    const conflict=maps.getByRole('region',{name:'Map image conflict'});
+    await conflict.waitFor();
+    assert(await save.isDisabled());
+    assert.equal(await maps.getByLabel('Known distance (ft)').inputValue(),'25');
+    // The peer cleared the scale, so its saved backdrop now fits the floor.
+    await page.waitForFunction(()=>document.querySelector('canvas[aria-label="Floor drawing"]')
+      .getContext('2d').getImageData(92*4,52*4,1,1).data[0]>180);
+    await conflict.getByRole('button',{name:'Reapply my changes'}).click();
+    await save.click();
+    await checkBackdrop(page);
+    const restored=await client.rpc('ledger_map_floor',{p_campaign:campaign,p_floor:floor});
+    assert.ifError(restored.error);
+    assert.equal(restored.data.image.scale,0.5);
+    assert.equal(restored.data.image.revision,data.image.revision+2);
+    assert.equal(writes.filter(url=>url.includes('/storage/')).length,1);
     await tool.selectOption('room');
     return data.image.path;
   } finally {page.off('request',record);}

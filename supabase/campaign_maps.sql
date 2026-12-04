@@ -346,7 +346,7 @@ begin
   if not found then
     -- Count claimed slots until the backing object has actually been removed.
     if (select count(*) from ledger_private.map_images where campaign_id=p_campaign)>=10 then
-      raise exception 'Campaign image storage limit reached';
+      raise exception 'All 10 campaign image slots are in use. Remove an image from every floor using it and retry. Recent uploads can hold a slot for up to 15 minutes.';
     end if;
     -- A fresh incarnation keeps delayed removes away from a later reimport.
     object_path:=p_campaign::text||'/'||gen_random_uuid()::text||'/'||p_hash||'.webp';

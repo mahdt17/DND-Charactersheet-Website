@@ -9,6 +9,14 @@ export function fitImageScale(width,height){
   return Math.min(floorWidth/width,floorDepth/height);
 }
 
+export function imageDraftStatus(baseRevision,image,commandId){
+  if(baseRevision===null)return 'idle';
+  const revision=image?.revision??0;
+  if(revision<baseRevision)return 'stale';
+  if(revision===baseRevision)return 'current';
+  return revision===baseRevision+1&&commandId&&image.commandId===commandId?'confirmed':'conflict';
+}
+
 export function calibrationScale(a,b,feet,width,height){
   const inBounds=({x,y})=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<=width&&y<=height;
   if(!inBounds(a)||!inBounds(b)||!Number.isFinite(feet)||feet<=0)return null;

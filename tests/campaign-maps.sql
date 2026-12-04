@@ -200,7 +200,7 @@ begin
   if public.ledger_reserve_map_image(other_campaign,hash)->>'path'=path then raise exception 'Cross-campaign path reused'; end if;
   for i in 1..7 loop perform public.ledger_reserve_map_image(c,lpad(to_hex(i),64,'0')); end loop;
   begin perform public.ledger_reserve_map_image(c,repeat('f',64)); raise exception 'Exceeded campaign image byte budget';
-  exception when raise_exception then if sqlerrm<>'Campaign image storage limit reached' then raise; end if; end;
+  exception when raise_exception then if sqlerrm<>'All 10 campaign image slots are in use. Remove an image from every floor using it and retry. Recent uploads can hold a slot for up to 15 minutes.' then raise; end if; end;
 
   foreach actor in array array['61260000-0000-4000-8000-000000000002','61260000-0000-4000-8000-000000000003'] loop
     perform set_config('request.jwt.claim.sub',actor,true);
