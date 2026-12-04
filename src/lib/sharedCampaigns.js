@@ -100,6 +100,10 @@ export function campaignService(client,userId) {
       return result(client.rpc('ledger_map_catalog',{p_campaign:id}));
     },
     mapFloor(id,floor) { return result(client.rpc('ledger_map_floor',{p_campaign:id,p_floor:floor})); },
+    manageMap(campaign,operation,scene,floor,revision,value={}) {
+      return result(client.rpc('ledger_manage_map',{p_campaign:campaign,p_operation:operation,p_scene:scene,
+        p_floor:floor,p_revision:revision,p_value:value}));
+    },
     loadMapImage(path) { return result(mapImages().download(path)); },
     async saveMapImage(campaign,floor,{hash,blob,scale,revision,commandId}) {
       if((hash!==null&&(typeof hash!=='string'||!/^[0-9a-f]{64}$/.test(hash)))||(hash===null&&blob))

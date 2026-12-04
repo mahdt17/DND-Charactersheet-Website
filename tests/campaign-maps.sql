@@ -1,6 +1,11 @@
 begin;
 insert into auth.users(id) values ('61260000-0000-4000-8000-000000000001'),('61260000-0000-4000-8000-000000000002'),('61260000-0000-4000-8000-000000000003');
 do $$ begin
+  if has_table_privilege('authenticated','ledger_private.floor_features','SELECT,INSERT,UPDATE,DELETE') or
+     has_table_privilege('anon','ledger_private.floor_features','SELECT,INSERT,UPDATE,DELETE') or
+     has_function_privilege('anon','public.ledger_map_floor(uuid,uuid)','EXECUTE') or
+     has_function_privilege('anon','public.ledger_prepare_map(uuid,text,uuid,uuid,jsonb)','EXECUTE') then
+    raise exception 'Floor feature access granted outside the DM RPCs'; end if;
   if has_table_privilege('authenticated','ledger_private.floor_sketches','SELECT') then raise exception 'Private sketches granted'; end if;
   if has_table_privilege('authenticated','ledger_private.scene_barriers','SELECT') or has_table_privilege('authenticated','ledger_private.scene_rooms','SELECT') or has_table_privilege('authenticated','ledger_private.floor_passages','SELECT') or has_schema_privilege('authenticated','ledger_private','USAGE')
     then raise exception 'Private scene data granted to clients'; end if;
@@ -131,6 +136,87 @@ begin
   exception when raise_exception then if sqlerrm<>'Room unavailable' then raise; end if; end;
   perform public.ledger_prepare_map(c,'room',room,floor,shape);
   if public.ledger_map_floor(c,floor)->'rooms'<>'[]' then raise exception 'Late request resurrected an erased room'; end if;
+end $$;
+do $$
+declare c uuid:=current_setting('map.c')::uuid; floor uuid:=gen_random_uuid(); upper_floor uuid:=gen_random_uuid();
+  other_campaign uuid; feature uuid:=gen_random_uuid(); actor text; patch jsonb;
+  creation jsonb:='{"kind":"note","label":"Behind the secret door","x":199,"y":149,"width":1,"depth":1,"visible":true,"revision":-1}';
+  edit jsonb; hidden jsonb; restored jsonb; expected jsonb; actual jsonb;
+begin
+  perform public.ledger_prepare_map(c,'scene',floor,null,'{"name":"Feature fixture"}');
+  perform public.ledger_prepare_map(c,'floor',upper_floor,floor,'{"name":"Upper room","elevation":15}');
+  creation:=creation||jsonb_build_object('commandId',gen_random_uuid());
+  perform public.ledger_prepare_map(c,'floor_feature',feature,floor,creation);
+  perform public.ledger_prepare_map(c,'floor_feature',feature,floor,creation);
+  expected:=(creation-'commandId')||jsonb_build_object('revision',0,'id',feature,'lastCommand',creation->'commandId');
+  if public.ledger_map_floor(c,floor)->'features' is distinct from jsonb_build_array(expected) or
+     public.ledger_map_floor(c,upper_floor)->'features' is distinct from '[]'::jsonb then
+    raise exception 'Feature projection after creation or retry is incorrect'; end if;
+
+  edit:=creation||'{"kind":"obstacle","label":"Rubble","x":0,"y":0,"width":200,"depth":150,"revision":0}'
+       ||jsonb_build_object('commandId',gen_random_uuid());
+  perform public.ledger_prepare_map(c,'floor_feature',feature,floor,edit);
+  perform public.ledger_prepare_map(c,'floor_feature',feature,floor,edit);
+  for patch in select value from jsonb_array_elements(jsonb_build_array(creation,
+    edit||'{"label":"Spoofed retry"}',edit||jsonb_build_object('commandId',gen_random_uuid()),edit||'{"revision":1}')) loop
+    begin perform public.ledger_prepare_map(c,'floor_feature',feature,floor,patch); raise exception 'Accepted conflicting feature command';
+    exception when raise_exception then if sqlerrm<>'Feature changed. Refresh the floor.' then raise; end if; end;
+  end loop;
+  begin perform public.ledger_prepare_map(c,'floor_feature',gen_random_uuid(),floor,edit); raise exception 'Edit created absent feature';
+  exception when raise_exception then if sqlerrm<>'Feature changed. Refresh the floor.' then raise; end if; end;
+  begin perform public.ledger_prepare_map(c,'floor_feature',feature,upper_floor,creation); raise exception 'Reused feature ID on another floor';
+  exception when raise_exception then if sqlerrm<>'Feature changed. Refresh the floor.' then raise; end if; end;
+  insert into public.ledger_campaigns(name) values('Other feature fixture') returning id into other_campaign;
+  begin perform public.ledger_prepare_map(other_campaign,'floor_feature',feature,floor,edit); raise exception 'Cross-campaign feature edit';
+  exception when raise_exception then if sqlerrm<>'Floor unavailable' then raise; end if; end;
+  if public.ledger_map_floor(other_campaign,floor) is not null then raise exception 'Cross-campaign feature projection'; end if;
+
+  for patch in select value from jsonb_array_elements(
+    '[{"x":-1},{"y":-1},{"width":0},{"depth":0},{"width":2},{"depth":2},{"x":200},{"y":150},
+      {"kind":"player"},{"label":""},{"label":"   "}]'::jsonb||jsonb_build_array(jsonb_build_object('label',repeat('x',101)))) loop
+    begin perform public.ledger_prepare_map(c,'floor_feature',gen_random_uuid(),floor,creation||patch); raise exception 'Accepted invalid feature %',patch;
+    exception when check_violation then null; end;
+  end loop;
+  for patch in select value from jsonb_array_elements(
+    '[{"visible":"true"},{"revision":-2},{"label":17},{"kind":null},{"commandId":null},{"x":"10"},{"y":null}]'::jsonb) loop
+    begin perform public.ledger_prepare_map(c,'floor_feature',gen_random_uuid(),floor,creation||patch); raise exception 'Accepted malformed feature %',patch;
+    exception when raise_exception then if sqlerrm<>'Invalid floor feature' then raise; end if; end;
+  end loop;
+  begin perform public.ledger_prepare_map(c,'floor_feature',gen_random_uuid(),floor,creation-'width'); raise exception 'Accepted missing feature bounds';
+  exception when raise_exception then if sqlerrm<>'Invalid floor feature' then raise; end if; end;
+  begin perform public.ledger_prepare_map(c,'floor_feature',gen_random_uuid(),floor,creation||'{"x":1.5}'); raise exception 'Accepted fractional coordinate';
+  exception when invalid_text_representation then null; end;
+
+  hidden:=edit||jsonb_build_object('revision',1,'visible',false,'commandId',gen_random_uuid());
+  perform public.ledger_prepare_map(c,'floor_feature',feature,floor,hidden);
+  perform public.ledger_prepare_map(c,'floor_feature',feature,floor,hidden);
+  expected:=(hidden-'commandId')||jsonb_build_object('revision',2,'id',feature,'lastCommand',hidden->'commandId');
+  if public.ledger_map_floor(c,floor)->'features' is distinct from jsonb_build_array(expected) then
+    raise exception 'Lost hidden feature or changed revision on retry'; end if;
+  for i in 1..255 loop
+    perform public.ledger_prepare_map(c,'floor_feature',gen_random_uuid(),floor,creation||
+      jsonb_build_object('kind',case when i%2=0 then 'terrain' else 'object' end,'commandId',gen_random_uuid()));
+  end loop;
+  begin perform public.ledger_prepare_map(c,'floor_feature',gen_random_uuid(),floor,creation); raise exception 'Exceeded feature limit';
+  exception when raise_exception then if sqlerrm<>'Floor feature limit reached' then raise; end if; end;
+  restored:=edit||jsonb_build_object('revision',2,'commandId',gen_random_uuid());
+  perform public.ledger_prepare_map(c,'floor_feature',feature,floor,restored);
+  perform public.ledger_prepare_map(c,'floor_feature',feature,floor,restored);
+  select value into actual from jsonb_array_elements(public.ledger_map_floor(c,floor)->'features') where value->>'id'=feature::text;
+  expected:=(restored-'commandId')||jsonb_build_object('revision',3,'id',feature,'lastCommand',restored->'commandId');
+  if actual is distinct from expected or jsonb_array_length(public.ledger_map_floor(c,floor)->'features')<>256 then
+    raise exception 'Restoring a feature at capacity changed bounds, visibility, revision, or count'; end if;
+  perform public.ledger_prepare_map(c,'floor_feature',gen_random_uuid(),upper_floor,creation);
+
+  foreach actor in array array['61260000-0000-4000-8000-000000000002','61260000-0000-4000-8000-000000000003'] loop
+    perform set_config('request.jwt.claim.sub',actor,true);
+    if public.ledger_map_floor(c,floor) is not null then raise exception 'Disclosed DM floor features'; end if;
+    begin perform public.ledger_prepare_map(c,'floor_feature',feature,floor,restored); raise exception 'Unauthorized feature retry';
+    exception when raise_exception then if sqlerrm<>'Map preparation unavailable' then raise; end if; end;
+    begin perform public.ledger_prepare_map(c,'floor_feature',gen_random_uuid(),upper_floor,creation); raise exception 'Unauthorized feature creation';
+    exception when raise_exception then if sqlerrm<>'Map preparation unavailable' then raise; end if; end;
+  end loop;
+  perform set_config('request.jwt.claim.sub','61260000-0000-4000-8000-000000000001',true);
 end $$;
 -- Exercise Storage policies with real JWT role settings. These object rows are
 -- metadata-only fixtures inside this rolled-back transaction. The browser test

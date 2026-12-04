@@ -67,6 +67,20 @@ create index floor_sketches_floor_idx on ledger_private.floor_sketches(floor_id)
 alter table ledger_private.floor_sketches enable row level security;
 revoke all on ledger_private.floor_sketches from public,anon,authenticated;
 revoke all on function ledger_private.valid_sketch_points(text,jsonb) from public,anon,authenticated;
+create table ledger_private.floor_features (
+  id uuid primary key,
+  floor_id uuid not null references ledger_private.scene_floors(id) on delete cascade,
+  kind text not null check(kind in ('terrain','obstacle','object','note')),
+  label text not null check(length(label)<=100 and label ~ '[^[:space:]]'),
+  x_ft integer not null check(x_ft between 0 and 199), y_ft integer not null check(y_ft between 0 and 149),
+  width_ft integer not null check(width_ft between 1 and 200-x_ft),
+  depth_ft integer not null check(depth_ft between 1 and 150-y_ft),
+  visible boolean not null, revision integer not null default 0 check(revision>=0),
+  last_command uuid not null
+);
+create index floor_features_floor_idx on ledger_private.floor_features(floor_id);
+alter table ledger_private.floor_features enable row level security;
+revoke all on ledger_private.floor_features from public,anon,authenticated;
 create table ledger_private.scene_rooms (
   id uuid primary key,
   revision integer not null default 0,
@@ -128,6 +142,10 @@ returns jsonb language sql stable security definer set search_path='' as $$
    'revision',f.image_revision,'commandId',f.image_command),'rooms',(select coalesce(jsonb_agg(jsonb_build_object(
    'id',r.id,'x',r.x_ft,'y',r.y_ft,'width',r.width_ft,'depth',r.depth_ft,'revision',r.revision) order by r.id),'[]')
    from ledger_private.scene_rooms r where r.floor_id=f.id and not r.erased),
+   'features',(select coalesce(jsonb_agg(jsonb_build_object('id',a.id,'kind',a.kind,'label',a.label,
+     'x',a.x_ft,'y',a.y_ft,'width',a.width_ft,'depth',a.depth_ft,'visible',a.visible,
+     'revision',a.revision,'lastCommand',a.last_command) order by a.id),'[]')
+     from ledger_private.floor_features a where a.floor_id=f.id),
    'sketches',(select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'revision',s.revision,'visible',s.visible,'lastCommand',s.last_command)
      || case when s.visible then jsonb_build_object('kind',s.kind,'points',s.points) else '{}'::jsonb end
      order by s.created_at,s.id),'[]') from ledger_private.floor_sketches s where s.floor_id=f.id),
@@ -150,6 +168,7 @@ returns void language plpgsql security definer set search_path='' as $$
 declare n text:=btrim(p_value->>'name'); elevation integer; x integer;y integer;w integer;d integer;
   barrier ledger_private.scene_barriers%rowtype;
   target_room ledger_private.scene_rooms%rowtype;
+  feature ledger_private.floor_features%rowtype; feature_visible boolean;
   sketch ledger_private.floor_sketches%rowtype; command_id uuid; show_sketch boolean;
   expected_revision integer; requested_open boolean;
 begin
@@ -194,6 +213,34 @@ begin
    if target_room.revision<>expected_revision then raise exception 'Room changed. Refresh the floor and select it again.'; end if;
    update ledger_private.scene_rooms set original_bounds=coalesce(original_bounds,array[x_ft,y_ft,width_ft,depth_ft]),
      x_ft=x,y_ft=y,width_ft=w,depth_ft=d,revision=revision+1,last_edit_command=(p_value->>'commandId')::uuid where id=p_id;
+ when 'floor_feature' then
+   perform 1 from ledger_private.scene_floors f join ledger_private.scenes s on s.id=f.scene_id
+     where f.id=p_parent and s.campaign_id=p_campaign;
+   if not found then raise exception 'Floor unavailable'; end if;
+   if exists(select from (values ('kind','string'),('label','string'),('commandId','string'),('visible','boolean'),
+       ('x','number'),('y','number'),('width','number'),('depth','number'),('revision','number')) as field(key,kind)
+       where jsonb_typeof(p_value->field.key) is distinct from field.kind) then raise exception 'Invalid floor feature'; end if;
+   x:=(p_value->>'x')::integer; y:=(p_value->>'y')::integer;
+   w:=(p_value->>'width')::integer; d:=(p_value->>'depth')::integer;
+   expected_revision:=(p_value->>'revision')::integer; command_id:=(p_value->>'commandId')::uuid;
+   feature_visible:=(p_value->>'visible')::boolean;
+   if expected_revision < -1 then raise exception 'Invalid floor feature'; end if;
+   select * into feature from ledger_private.floor_features where id=p_id and floor_id=p_parent;
+   if found then
+     if feature.revision=expected_revision::bigint+1 and feature.last_command=command_id and
+       (feature.kind,feature.label,feature.x_ft,feature.y_ft,feature.width_ft,feature.depth_ft,feature.visible)
+         =(p_value->>'kind',p_value->>'label',x,y,w,d,feature_visible) then return; end if;
+     if feature.revision<>expected_revision or feature.last_command=command_id then
+       raise exception 'Feature changed. Refresh the floor.'; end if;
+     update ledger_private.floor_features set kind=p_value->>'kind',label=p_value->>'label',x_ft=x,y_ft=y,
+       width_ft=w,depth_ft=d,visible=feature_visible,revision=revision+1,last_command=command_id where id=p_id;
+   else
+     if expected_revision<>-1 then raise exception 'Feature changed. Refresh the floor.'; end if;
+     if (select count(*) from ledger_private.floor_features where floor_id=p_parent)>=256 then raise exception 'Floor feature limit reached'; end if;
+     insert into ledger_private.floor_features(id,floor_id,kind,label,x_ft,y_ft,width_ft,depth_ft,visible,last_command)
+       values(p_id,p_parent,p_value->>'kind',p_value->>'label',x,y,w,d,feature_visible,command_id) on conflict(id) do nothing;
+     if not found then raise exception 'Feature changed. Refresh the floor.'; end if;
+   end if;
  when 'sketch','sketch_state' then
    perform 1 from ledger_private.scene_floors f join ledger_private.scenes s on s.id=f.scene_id
      where f.id=p_parent and s.campaign_id=p_campaign;

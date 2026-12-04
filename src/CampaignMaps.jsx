@@ -1,6 +1,11 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import Dialog from './Dialog';
 import MapImageEditor from './MapImageEditor';
+import FloorFeatures,{drawFloorFeatures} from './FloorFeatures';
+import ManageCampaignMap from './ManageCampaignMap';
+import ShapeControls from './ShapeControls';
+import {isShapeTool,shapeSketch,shapePreview,placeShapePoint} from './lib/mapShapes.mjs';
+import {drawMapGrid,snapMapPoint} from './lib/mapGrid.mjs';
 import {fitImageScale} from './lib/mapImage.mjs';
 import {drawingPoint,floorWidth as width,floorDepth as depth,validBarrier,validRoom,roomBounds,roomHistoryAfterEdit,reconcileRoomHistory,
   appendSketchPoint,validSketch,sketchPointLimit,historyAfterChange} from './lib/mapDrawing.mjs';
@@ -8,6 +13,8 @@ import {drawingPoint,floorWidth as width,floorDepth as depth,validBarrier,validR
 const passageNames={stairs:'Stairs',ladder:'Ladder',pit:'Pit'};
 const emptyRoom={x:0,y:0,width:20,depth:20};
 const emptyBarrier={x1:0,y1:0,x2:0,y2:0};
+const layerNames={image:'Map image',terrain:'Terrain',rooms:'Rooms',drawings:'Drawings',barriers:'Walls and doors',
+  obstacle:'Obstacles',object:'Objects',passages:'Passages',note:'DM notes'};
 function drawSketch(ctx,{kind,points},preview=false){
   if(!points.length)return;
   ctx.save();ctx.lineWidth=.7;ctx.lineJoin='round';ctx.lineCap='round';
@@ -49,42 +56,44 @@ function drawBarrier(ctx,barrier,preview=false){
   }
   ctx.restore();
 }
-function draw(canvas,rooms,grid,corner,ruler,passages,floorId,barriers,draft,roomPreview,sketches,sketchPreview,backdrop,scale){
+function draw(canvas,{rooms,view,corner,ruler,passages,floorId,barriers,draft,roomPreview,sketches,sketchPreview,backdrop,scale,features}){
   const ctx=canvas.getContext('2d');
   if(!ctx)return;
   const colors=getComputedStyle(canvas);
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.save();
   ctx.scale(canvas.width/width,canvas.height/depth);
-  if(backdrop){
+  const shown=layer=>!view.hiddenLayers.includes(layer);
+  if(backdrop&&shown('image')){
     const feetPerPixel=scale??fitImageScale(backdrop.naturalWidth,backdrop.naturalHeight);
     ctx.drawImage(backdrop,0,0,backdrop.naturalWidth*feetPerPixel,backdrop.naturalHeight*feetPerPixel);
   }
-  if(grid){
-    ctx.beginPath();
-    for(let x=0;x<=width;x+=5){ctx.moveTo(x,0);ctx.lineTo(x,depth);}
-    for(let y=0;y<=depth;y+=5){ctx.moveTo(0,y);ctx.lineTo(width,y);}
-    ctx.strokeStyle=colors.color;ctx.globalAlpha=.15;ctx.lineWidth=.2;ctx.stroke();ctx.globalAlpha=1;
+  if(shown('terrain'))drawFloorFeatures(ctx,features.filter(f=>f.kind==='terrain'),colors.color);
+  if(view.grid){
+    ctx.save();ctx.strokeStyle=colors.color;ctx.globalAlpha=.15;ctx.lineWidth=.2;
+    drawMapGrid(ctx,view.gridType,width,depth);ctx.restore();
   }
-  for(const room of rooms){
+  if(shown('rooms'))for(const room of rooms){
     ctx.fillStyle=colors.color;ctx.globalAlpha=.17;ctx.fillRect(room.x,room.y,room.width,room.depth);
     ctx.globalAlpha=1;ctx.lineWidth=.5;ctx.strokeStyle=colors.color;ctx.strokeRect(room.x,room.y,room.width,room.depth);
   }
   ctx.fillStyle=colors.color;ctx.strokeStyle=colors.color;
-  for(const sketch of sketches)if(sketch.visible)drawSketch(ctx,sketch);
+  if(shown('drawings'))for(const sketch of sketches)if(sketch.visible)drawSketch(ctx,sketch);
   if(sketchPreview)drawSketch(ctx,sketchPreview,true);
   if(roomPreview&&validRoom(roomPreview)){
     ctx.save();ctx.lineWidth=.8;ctx.setLineDash([2,1]);
     ctx.strokeRect(roomPreview.x,roomPreview.y,roomPreview.width,roomPreview.depth);ctx.restore();
   }
-  for(const barrier of barriers)drawBarrier(ctx,barrier);
+  if(shown('barriers'))for(const barrier of barriers)drawBarrier(ctx,barrier);
   if(draft&&validBarrier(draft))drawBarrier(ctx,draft,true);
   ctx.font='3px sans-serif';ctx.textBaseline='middle';
-  for(const p of passages){
+  if(shown('passages'))for(const p of passages){
     const from=p.fromFloor===floorId,x=from?p.fromX:p.toX,y=from?p.fromY:p.toY;
     ctx.beginPath();ctx.arc(x,y,1.4,0,Math.PI*2);ctx.fill();
     ctx.fillText(passageNames[p.kind],x+2,y);
   }
+  for(const kind of ['obstacle','object','note'])if(shown(kind))
+    drawFloorFeatures(ctx,features.filter(f=>f.kind===kind),colors.color);
   if(corner){ctx.fillStyle=colors.color;ctx.beginPath();ctx.arc(corner.x,corner.y,1.2,0,Math.PI*2);ctx.fill();}
   if(ruler){
     const {from,to}=ruler;
@@ -94,7 +103,7 @@ function draw(canvas,rooms,grid,corner,ruler,passages,floorId,barriers,draft,roo
   }
   ctx.restore();
 }
-const defaultView={sceneId:'',floorId:'',grid:true,snap:false,zoom:1};
+const defaultView={sceneId:'',floorId:'',grid:true,gridType:'square',hiddenLayers:[],snap:false,zoom:1};
 function useFloorBackdrop(api,path){
   const [loaded,setLoaded]=useState(null),[attempt,setAttempt]=useState(0);
   useEffect(()=>{
@@ -121,6 +130,8 @@ function readView(key){
       sceneId:typeof saved.sceneId==='string'?saved.sceneId:'',
       floorId:typeof saved.floorId==='string'?saved.floorId:'',
       grid:saved.grid!==false,snap:saved.snap===true,
+      gridType:saved.gridType==='hex'?'hex':'square',
+      hiddenLayers:Array.isArray(saved.hiddenLayers)?Object.keys(layerNames).filter(key=>saved.hiddenLayers.includes(key)):[],
       zoom:[1,1.5,2,3].includes(saved.zoom)?saved.zoom:1
     };
   }catch{return defaultView;}
@@ -136,7 +147,17 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
   const [history,setHistory]=useState({undo:[],redo:[]});
   const [sketchHistory,setSketchHistory]=useState({undo:[],redo:[]});
   const [sketches,setSketches]=useState([]),[points,setPoints]=useState([]);
+  const [corridorWidth,setCorridorWidth]=useState(10);
   const [floorImage,setFloorImage]=useState(null);
+  const [features,setFeatures]=useState([]),[featurePosition,setFeaturePosition]=useState(null);
+  function applyFeatures(rows){
+    // Removed features retain their revision, so a delayed read cannot restore one.
+    setFeatures(current=>{
+      const byId=new Map(current.map(f=>[f.id,f]));
+      for(const f of rows)if((byId.get(f.id)?.revision??-1)<=f.revision)byId.set(f.id,f);
+      return [...byId.values()];
+    });
+  }
   const {backdrop,reload:reloadBackdrop}=useFloorBackdrop(api,floorImage?.path);
   const gesture=useRef(null);
   const unconfirmedSketches=useRef(new Map());
@@ -163,6 +184,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
   }
   function applyFloor(floor){
     applyImage(floor);
+    applyFeatures(floor.features||[]);
     for(const [key,change] of unconfirmedSketches.current){
       const saved=floor.sketches?.find(s=>s.id===change.id);
       if(saved&&(change.draft||saved.lastCommand===key)){
@@ -184,8 +206,10 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
     return ()=>{active=false;};
   },[api,campaignId,id,retry]);
   useEffect(()=>{
-    if(canvas.current)draw(canvas.current,rooms||[],grid,corner,tool==='measure'?ruler:null,passages,id,barriers,drawingBarrier?{...segment,kind:tool}:null,editing?room:null,sketches,drawingSketch?{kind:tool,points}:null,backdrop?.node,floorImage?.scale);
-  },[rooms,grid,corner,tool,ruler,passages,id,barriers,drawingBarrier,segment,editing,room,sketches,drawingSketch,points,backdrop,floorImage]);
+    if(canvas.current)draw(canvas.current,{rooms:rooms||[],view,corner,ruler:tool==='measure'?ruler:null,passages,floorId:id,
+      barriers,draft:drawingBarrier?{...segment,kind:tool}:null,roomPreview:editing?room:null,sketches,
+      sketchPreview:drawingSketch?{kind:tool,points}:shapePreview(tool,points,corridorWidth),backdrop:backdrop?.node,scale:floorImage?.scale,features});
+  },[rooms,view,corner,tool,ruler,passages,id,barriers,drawingBarrier,segment,editing,room,sketches,drawingSketch,points,backdrop,floorImage,features,corridorWidth]);
   useLayoutEffect(()=>{
     const view=viewport.current,center=viewCenter.current;
     if(!view||!center)return;
@@ -198,9 +222,17 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
     if(view)viewCenter.current={x:(view.scrollLeft+view.clientWidth/2)/view.scrollWidth,y:(view.scrollTop+view.clientHeight/2)/view.scrollHeight};
     updateView({zoom:next});
   }
+  function mapPoint(event){
+    const bounds=event.currentTarget.getBoundingClientRect();
+    if(!snap)return drawingPoint(event.clientX,event.clientY,bounds,false);
+    return snapMapPoint({x:(event.clientX-bounds.left)*width/bounds.width,y:(event.clientY-bounds.top)*depth/bounds.height},
+      view.gridType,width,depth);
+  }
   function point(event){
     if(lock.current||tool==='image')return;
-    const {x,y}=drawingPoint(event.clientX,event.clientY,event.currentTarget.getBoundingClientRect(),snap);
+    const {x,y}=mapPoint(event);
+    if(tool==='features'){setFeaturePosition({x,y});return;}
+    if(isShapeTool(tool)){setPoints(p=>placeShapePoint(p,[x,y]));return;}
     if(tool==='freehand')return;
     if(tool==='polygon'){setPoints(p=>appendSketchPoint(p,[x,y],false));return;}
     if(editing){setRoom(r=>({...r,x,y}));return;}
@@ -217,7 +249,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
   }
   function stroke(event){
     if(tool!=='freehand'||lock.current)return;
-    const {x,y}=drawingPoint(event.clientX,event.clientY,event.currentTarget.getBoundingClientRect(),snap);
+    const {x,y}=mapPoint(event);
     if(event.type==='pointerdown'){
       if(!event.isPrimary||event.button!==0||gesture.current)return;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -281,14 +313,22 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
   }
   return <section aria-label="Floor editor"><div className="l-toolbar"><strong>200 × 150 ft</strong>
     <label><input type="checkbox" checked={grid} onChange={e=>updateView({grid:e.target.checked})}/> Show 5-ft grid</label>
+    <label>Grid shape <select value={view.gridType} onChange={e=>updateView({gridType:e.target.value})}>
+      <option value="square">Square</option><option value="hex">Hex</option></select></label>
     <button type="button" className="l-button" disabled={busy||refreshing} onClick={()=>{if(editing)resetRoom();setRefreshing(true);setRetry(n=>n+1);}}>Refresh floor</button></div>
-    {rooms!==null&&<><div className="l-toolbar">
+    {rooms!==null&&<><details><summary>Map layers</summary><fieldset><legend>Show on map</legend>
+      <div className="l-toolbar">{Object.entries(layerNames).map(([key,label])=><label key={key}>
+        <input type="checkbox" checked={!view.hiddenLayers.includes(key)}
+          onChange={e=>updateView({hiddenLayers:e.target.checked?view.hiddenLayers.filter(k=>k!==key):[...view.hiddenLayers,key]})}/> {label}
+      </label>)}</div></fieldset></details><div className="l-toolbar">
       {['undo','redo'].map(action=><button type="button" key={action} className="l-button"
         disabled={busy||refreshing||!!editing||!history[action].length} onClick={()=>replayRoomEdit(action)}>
         {action==='undo'?'Undo room edit':'Redo room edit'}</button>)}
       <label className="l-field">Tool<select aria-label="Map tool" disabled={busy} value={tool} onChange={e=>{if(editing)resetRoom();gesture.current=null;setPoints([]);setTool(e.target.value);setCorner(null);setSegment(emptyBarrier);}}>
         <option value="freehand">Freehand</option><option value="polygon">Polygon</option>
+        <option value="line">Line</option><option value="rectangle">Rectangle</option><option value="corridor">Corridor</option>
         <option value="image">Map image</option>
+        <option value="features">Terrain, objects and notes</option>
         <option value="room">Draw room</option><option value="wall">Draw wall</option><option value="door">Draw door</option><option value="measure">Measure distance</option>{otherFloors.length>0&&<option value="passage">Connect floors</option>}</select></label>
       <label className="l-field">Zoom<select aria-label="Map zoom" value={zoom} onChange={e=>changeZoom(Number(e.target.value))}>
         {[1,1.5,2,3].map(z=><option key={z} value={z}>{z*100}%</option>)}</select></label>
@@ -298,12 +338,20 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
           onPointerDown={stroke} onPointerMove={stroke} onPointerUp={stroke} onPointerCancel={stroke} onLostPointerCapture={stroke}/>
       </div>
       {backdrop?.error&&<p role="alert">{backdrop.error} <button type="button" className="l-button" onClick={reloadBackdrop}>Retry image</button></p>}
-      {tool==='image'?<MapImageEditor api={api} campaignId={campaignId} floorId={id} image={floorImage}
+      <div hidden={tool!=='features'}><FloorFeatures api={api} campaignId={campaignId} floorId={id} features={features}
+        position={featurePosition} onSaved={async()=>{
+          const floor=await api.mapFloor(campaignId,id);
+          if(!floor)throw Error('Floor unavailable');
+          const rows=floor.features||[];applyFeatures(rows);return rows;
+        }}/></div>
+      {tool==='features'?null:tool==='image'?<MapImageEditor api={api} campaignId={campaignId} floorId={id} image={floorImage}
         savedUrl={backdrop?.url||''} savedBlob={backdrop?.blob} onSaved={async()=>{
           const floor=await api.mapFloor(campaignId,id);
           if(!floor)throw Error('Floor unavailable');
           applyImage(floor);
-        }}/>:drawingSketch?<SketchControls key={tool} kind={tool} points={points} setPoints={setPoints} busy={busy}
+        }}/>:isShapeTool(tool)?<ShapeControls key={tool} kind={tool} points={points} setPoints={setPoints}
+          corridorWidth={corridorWidth} setCorridorWidth={setCorridorWidth} busy={busy||refreshing}
+          save={()=>{const shape=shapeSketch(tool,points,corridorWidth);if(shape)void change('sketch',null,shape);}}/>:drawingSketch?<SketchControls key={tool} kind={tool} points={points} setPoints={setPoints} busy={busy}
         save={()=>change('sketch',null,{kind:tool,points})}/>:drawingBarrier?<form onSubmit={e=>{e.preventDefault();void change('barrier',null,{kind:tool,...segment});}}>
         <fieldset disabled={busy}><legend>{tool==='door'?'Door':'Wall'} endpoints</legend>
           <p>{corner?'Choose the second endpoint.':'Choose two points on the floor or enter their coordinates in feet.'}</p>
@@ -335,7 +383,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
         {Object.entries({x:'Left',y:'Top',width:'Width',depth:'Depth'}).map(([key,label])=><label className="l-field" key={key}>{label} (ft)<input type="number" disabled={busy} required value={room[key]} onChange={e=>setRoom({...room,[key]:e.target.value===''?'':Number(e.target.value)})}/></label>)}
         <button className="l-button primary" disabled={busy||!validRoom(room)}>{editing?'Save room':'Draw room'}</button>
         {editing&&<button type="button" className="l-button" disabled={busy} onClick={resetRoom}>Cancel room edit</button>}</form></>}
-      {(drawingSketch||sketchHistory.undo.length>0||sketchHistory.redo.length>0)&&<div className="l-toolbar">{['undo','redo'].map(action=>
+      {(drawingSketch||isShapeTool(tool)||sketchHistory.undo.length>0||sketchHistory.redo.length>0)&&<div className="l-toolbar">{['undo','redo'].map(action=>
         <button key={action} className="l-button" disabled={busy||refreshing||!sketchHistory[action].length}
           onClick={()=>replaySketch(action)}>{action==='undo'?'Undo drawing':'Redo drawing'}</button>)}</div>}
       {sketches.some(s=>s.visible)&&<ul aria-label="Drawings on floor">{sketches.filter(s=>s.visible).map(s=><li key={s.id}>
@@ -377,6 +425,10 @@ function Maps({api,campaignId,close}){
     return ()=>{active=false;};
   },[api,campaignId,retry]);
   const scene=maps?.find(m=>m.id===sceneId)||maps?.[0],floor=scene?.floors.find(f=>f.id===floorId)||scene?.floors.find(f=>f.id===scene.id)||scene?.floors[0];
+  async function reloadCatalog(){
+    const rows=await api.mapCatalog(campaignId);
+    setMaps(rows);
+  }
   async function add(kind){
     if(lock.current)return;
     const parent=kind==='floor'?scene.id:null,value=kind==='floor'?{name:floorName.trim(),elevation:Number(elevation)}:{name:name.trim()};
@@ -398,6 +450,8 @@ function Maps({api,campaignId,close}){
       <form className="l-toolbar" onSubmit={e=>{e.preventDefault();void add('floor');}}><label className="l-field">Floor name<input maxLength={100} value={floorName} onChange={e=>setFloorName(e.target.value)}/></label>
         <label className="l-field">Elevation (ft)<input type="number" required min={-100000} max={100000} step="1" value={elevation} onChange={e=>setElevation(e.target.value)}/></label>
         <button className="l-button" disabled={busy||!floorName.trim()}>Add floor</button></form>
+      <ManageCampaignMap key={scene.id+':'+(floor?.id||'')} api={api} campaignId={campaignId}
+        scene={scene} floor={floor} onSaved={reloadCatalog}/>
       {floor&&<FloorEditor key={floor.id} api={api} campaignId={campaignId} id={floor.id} floors={scene.floors} view={view} updateView={updateView}/>}</>}
     {error&&<p role="alert">{error} <button type="button" className="l-button" onClick={()=>setRetry(n=>n+1)}>Reload maps</button></p>}</Dialog>;
 }
