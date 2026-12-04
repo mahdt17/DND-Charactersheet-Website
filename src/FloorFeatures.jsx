@@ -91,7 +91,7 @@ export default function FloorFeatures({api,campaignId,floorId,features,onSaved,p
       <fieldset disabled={busy||!!pending}><legend>{base?'Edit floor feature':'Add floor feature'}</legend>
         <p>Click the map to place the top-left corner, or enter its coordinates in feet.</p>
         <div className="l-toolbar">
-          <label className="l-field">Feature kind<select value={draft.kind}
+          <label className="l-field">Feature kind<select aria-label="Feature kind" value={draft.kind}
             onChange={e=>setDraft({...draft,kind:e.target.value})}>
             {Object.entries(featureKinds).map(([kind,name])=><option key={kind} value={kind}>{name}</option>)}
           </select></label>

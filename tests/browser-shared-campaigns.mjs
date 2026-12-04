@@ -4,6 +4,7 @@ import {createClient} from '@supabase/supabase-js';
 import {chromium} from 'playwright';
 import {checkBackdrop,checkPrivateImage,importFloorImage} from './browser-map-images.mjs';
 import {exerciseMapTools} from './browser-map-tools.mjs';
+import {exerciseMapActors} from './browser-map-actors.mjs';
 
 const url=process.env.VITE_SUPABASE_URL,key=process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 if(!['127.0.0.1','localhost'].includes(new URL(url).hostname))throw Error('This test requires a local Supabase instance.');
@@ -64,6 +65,7 @@ try {
   const imagePath=await importFloorImage(dm,maps,fixtureClients.get('dm'),invite);
   await checkPrivateImage(fixtureClients.get('player'),imagePath);
   await exerciseMapTools(dm,maps,fixtureClients.get('dm'),invite);
+  await exerciseMapActors(dm,maps,fixtureClients.get('dm'),fixtureClients.get('player'),invite);
   const mapRequests=[];
   const countMapRequest=request=>{if(request.url().includes('/rpc/ledger_')&&request.url().includes('map'))mapRequests.push(request.url());};
   dm.on('request',countMapRequest);

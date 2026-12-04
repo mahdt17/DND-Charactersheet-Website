@@ -1,9 +1,12 @@
-import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import Dialog from './Dialog';
 import MapImageEditor from './MapImageEditor';
 import FloorFeatures,{drawFloorFeatures} from './FloorFeatures';
 import ManageCampaignMap from './ManageCampaignMap';
 import ShapeControls from './ShapeControls';
+import EditMapSketch from './EditMapSketch';
+import MapActors,{drawMapActors} from './MapActors';
+import {useEncounter} from './LiveCombat';
 import {isShapeTool,shapeSketch,shapePreview,placeShapePoint} from './lib/mapShapes.mjs';
 import {drawMapGrid,snapMapPoint} from './lib/mapGrid.mjs';
 import {fitImageScale} from './lib/mapImage.mjs';
@@ -14,7 +17,7 @@ const passageNames={stairs:'Stairs',ladder:'Ladder',pit:'Pit'};
 const emptyRoom={x:0,y:0,width:20,depth:20};
 const emptyBarrier={x1:0,y1:0,x2:0,y2:0};
 const layerNames={image:'Map image',terrain:'Terrain',rooms:'Rooms',drawings:'Drawings',barriers:'Walls and doors',
-  obstacle:'Obstacles',object:'Objects',passages:'Passages',note:'DM notes'};
+  obstacle:'Obstacles',object:'Objects',passages:'Passages',note:'DM notes',actors:'Actors'};
 function drawSketch(ctx,{kind,points},preview=false){
   if(!points.length)return;
   ctx.save();ctx.lineWidth=.7;ctx.lineJoin='round';ctx.lineCap='round';
@@ -56,7 +59,7 @@ function drawBarrier(ctx,barrier,preview=false){
   }
   ctx.restore();
 }
-function draw(canvas,{rooms,view,corner,ruler,passages,floorId,barriers,draft,roomPreview,sketches,sketchPreview,backdrop,scale,features}){
+function draw(canvas,{rooms,view,corner,ruler,passages,floorId,barriers,draft,roomPreview,sketches,sketchPreview,backdrop,scale,features,actors}){
   const ctx=canvas.getContext('2d');
   if(!ctx)return;
   const colors=getComputedStyle(canvas);
@@ -94,6 +97,7 @@ function draw(canvas,{rooms,view,corner,ruler,passages,floorId,barriers,draft,ro
   }
   for(const kind of ['obstacle','object','note'])if(shown(kind))
     drawFloorFeatures(ctx,features.filter(f=>f.kind===kind),colors.color);
+  if(shown('actors'))drawMapActors(ctx,actors,colors.color);
   if(corner){ctx.fillStyle=colors.color;ctx.beginPath();ctx.arc(corner.x,corner.y,1.2,0,Math.PI*2);ctx.fill();}
   if(ruler){
     const {from,to}=ruler;
@@ -136,7 +140,8 @@ function readView(key){
     };
   }catch{return defaultView;}
 }
-function FloorEditor({api,campaignId,id,floors,view,updateView}){
+const noActors=[];
+function FloorEditor({api,campaignId,id,floors,view,updateView,encounterId,roster}){
   const otherFloors=floors.filter(f=>f.id!==id);
   const [passages,setPassages]=useState([]);
   const [passage,setPassage]=useState(()=>({kind:'stairs',toFloor:otherFloors[0]?.id||'',fromX:0,fromY:0,toX:0,toY:0}));
@@ -148,8 +153,29 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
   const [sketchHistory,setSketchHistory]=useState({undo:[],redo:[]});
   const [sketches,setSketches]=useState([]),[points,setPoints]=useState([]);
   const [corridorWidth,setCorridorWidth]=useState(10);
+  const [editPreview,setEditPreview]=useState(null);
   const [floorImage,setFloorImage]=useState(null);
   const [features,setFeatures]=useState([]),[featurePosition,setFeaturePosition]=useState(null);
+  const [actorPosition,setActorPosition]=useState(null),[actorSnapshot,setActorSnapshot]=useState(null);
+  const actorRead=useRef(0);
+  const refreshActors=useCallback(async()=>{
+    const attempt=++actorRead.current;
+    try{
+      const rows=await api.mapActors(campaignId,id,encounterId);
+      if(attempt===actorRead.current)setActorSnapshot({encounterId,rows});
+      return rows;
+    }catch(e){
+      if(attempt===actorRead.current)setActorSnapshot(previous=>({encounterId,error:e.message,
+        rows:previous?.encounterId===encounterId?previous.rows:undefined}));
+      throw e;
+    }
+  },[api,campaignId,id,encounterId]);
+  useEffect(()=>{
+    if(encounterId!==undefined)void refreshActors().catch(()=>{});
+    return ()=>{actorRead.current++;};
+  },[refreshActors,encounterId,retry]);
+  const actorView=actorSnapshot?.encounterId===encounterId?actorSnapshot:null;
+  const actors=actorView?.rows||noActors;
   function applyFeatures(rows){
     // Removed features retain their revision, so a delayed read cannot restore one.
     setFeatures(current=>{
@@ -208,8 +234,8 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
   useEffect(()=>{
     if(canvas.current)draw(canvas.current,{rooms:rooms||[],view,corner,ruler:tool==='measure'?ruler:null,passages,floorId:id,
       barriers,draft:drawingBarrier?{...segment,kind:tool}:null,roomPreview:editing?room:null,sketches,
-      sketchPreview:drawingSketch?{kind:tool,points}:shapePreview(tool,points,corridorWidth),backdrop:backdrop?.node,scale:floorImage?.scale,features});
-  },[rooms,view,corner,tool,ruler,passages,id,barriers,drawingBarrier,segment,editing,room,sketches,drawingSketch,points,backdrop,floorImage,features,corridorWidth]);
+      sketchPreview:tool==='editDrawing'?editPreview:drawingSketch?{kind:tool,points}:shapePreview(tool,points,corridorWidth),backdrop:backdrop?.node,scale:floorImage?.scale,features,actors});
+  },[rooms,view,corner,tool,ruler,passages,id,barriers,drawingBarrier,segment,editing,room,sketches,drawingSketch,points,backdrop,floorImage,features,corridorWidth,actors,editPreview]);
   useLayoutEffect(()=>{
     const view=viewport.current,center=viewCenter.current;
     if(!view||!center)return;
@@ -229,8 +255,9 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
       view.gridType,width,depth);
   }
   function point(event){
-    if(lock.current||tool==='image')return;
+    if(lock.current||tool==='image'||tool==='editDrawing')return;
     const {x,y}=mapPoint(event);
+    if(tool==='actors'){setActorPosition({x,y});return;}
     if(tool==='features'){setFeaturePosition({x,y});return;}
     if(isShapeTool(tool)){setPoints(p=>placeShapePoint(p,[x,y]));return;}
     if(tool==='freehand')return;
@@ -313,7 +340,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
   }
   return <section aria-label="Floor editor"><div className="l-toolbar"><strong>200 × 150 ft</strong>
     <label><input type="checkbox" checked={grid} onChange={e=>updateView({grid:e.target.checked})}/> Show 5-ft grid</label>
-    <label>Grid shape <select value={view.gridType} onChange={e=>updateView({gridType:e.target.value})}>
+    <label>Grid shape <select aria-label="Grid shape" value={view.gridType} onChange={e=>updateView({gridType:e.target.value})}>
       <option value="square">Square</option><option value="hex">Hex</option></select></label>
     <button type="button" className="l-button" disabled={busy||refreshing} onClick={()=>{if(editing)resetRoom();setRefreshing(true);setRetry(n=>n+1);}}>Refresh floor</button></div>
     {rooms!==null&&<><details><summary>Map layers</summary><fieldset><legend>Show on map</legend>
@@ -327,8 +354,10 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
       <label className="l-field">Tool<select aria-label="Map tool" disabled={busy} value={tool} onChange={e=>{if(editing)resetRoom();gesture.current=null;setPoints([]);setTool(e.target.value);setCorner(null);setSegment(emptyBarrier);}}>
         <option value="freehand">Freehand</option><option value="polygon">Polygon</option>
         <option value="line">Line</option><option value="rectangle">Rectangle</option><option value="corridor">Corridor</option>
+        <option value="editDrawing">Move or resize drawing</option>
         <option value="image">Map image</option>
         <option value="features">Terrain, objects and notes</option>
+        <option value="actors">Actors</option>
         <option value="room">Draw room</option><option value="wall">Draw wall</option><option value="door">Draw door</option><option value="measure">Measure distance</option>{otherFloors.length>0&&<option value="passage">Connect floors</option>}</select></label>
       <label className="l-field">Zoom<select aria-label="Map zoom" value={zoom} onChange={e=>changeZoom(Number(e.target.value))}>
         {[1,1.5,2,3].map(z=><option key={z} value={z}>{z*100}%</option>)}</select></label>
@@ -344,7 +373,18 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
           if(!floor)throw Error('Floor unavailable');
           const rows=floor.features||[];applyFeatures(rows);return rows;
         }}/></div>
-      {tool==='features'?null:tool==='image'?<MapImageEditor api={api} campaignId={campaignId} floorId={id} image={floorImage}
+      {tool==='actors'&&actorView?.error&&<p role="alert">{actorView.error} <button type="button" className="l-button"
+        onClick={()=>void refreshActors().catch(()=>{})}>Reload actors</button></p>}
+      {actorView?.rows&&<div hidden={tool!=='actors'}><MapActors key={encounterId||'exploration'} api={api} campaignId={campaignId} floorId={id}
+        roster={roster} encounterId={encounterId} actors={actors} position={actorPosition} onSaved={refreshActors}/></div>}
+      {tool==='actors'?(!actorView&&<p role="status">Loading actors.</p>)
+        :tool==='editDrawing'?<EditMapSketch api={api} campaignId={campaignId} floorId={id} sketches={sketches}
+          onPreview={setEditPreview} busy={busy||refreshing} onSaved={async()=>{
+            const floor=await api.mapFloor(campaignId,id);
+            if(!floor)throw Error('Floor unavailable');
+            setSketches(floor.sketches);setSketchHistory(h=>reconcileRoomHistory(h,floor.sketches));
+          }}/>
+        :tool==='features'?null:tool==='image'?<MapImageEditor api={api} campaignId={campaignId} floorId={id} image={floorImage}
         savedUrl={backdrop?.url||''} savedBlob={backdrop?.blob} onSaved={async()=>{
           const floor=await api.mapFloor(campaignId,id);
           if(!floor)throw Error('Floor unavailable');
@@ -408,7 +448,8 @@ function FloorEditor({api,campaignId,id,floors,view,updateView}){
         <button type="button" className="l-button" disabled={busy||refreshing} aria-label={'Erase room at '+r.x+', '+r.y} onClick={()=>change('erase',r,{revision:r.revision})}>Erase</button></li>)}</ul>}</>}
     {error&&<p role="alert">{error}</p>}</section>;
 }
-function Maps({api,campaignId,close}){
+function Maps({api,campaignId,close,roster}){
+  const {encounter,error:encounterError,refresh:refreshEncounter}=useEncounter(api,campaignId);
   const preferenceKey='ledger:dm-map-view:'+api.userId+':'+campaignId;
   const [view,setView]=useState(()=>readView(preferenceKey)),[maps,setMaps]=useState(null);
   const {sceneId,floorId}=view;
@@ -452,10 +493,12 @@ function Maps({api,campaignId,close}){
         <button className="l-button" disabled={busy||!floorName.trim()}>Add floor</button></form>
       <ManageCampaignMap key={scene.id+':'+(floor?.id||'')} api={api} campaignId={campaignId}
         scene={scene} floor={floor} onSaved={reloadCatalog}/>
-      {floor&&<FloorEditor key={floor.id} api={api} campaignId={campaignId} id={floor.id} floors={scene.floors} view={view} updateView={updateView}/>}</>}
+      {encounterError&&<p role="alert">{encounterError} <button type="button" className="l-button" onClick={refreshEncounter}>Retry encounter</button></p>}
+      {floor&&<FloorEditor key={floor.id} api={api} campaignId={campaignId} id={floor.id} floors={scene.floors} view={view} updateView={updateView}
+        roster={roster} encounterId={encounter===undefined?undefined:encounter?.id||null}/>}</>}
     {error&&<p role="alert">{error} <button type="button" className="l-button" onClick={()=>setRetry(n=>n+1)}>Reload maps</button></p>}</Dialog>;
 }
-export default function CampaignMaps({api,campaignId}){
+export default function CampaignMaps({api,campaignId,roster}){
   const [open,setOpen]=useState(false);
-  return <><button className="l-button" onClick={()=>setOpen(true)}>DM maps</button>{open&&<Maps key={api.userId+':'+campaignId} api={api} campaignId={campaignId} close={()=>setOpen(false)}/>}</>;
+  return <><button className="l-button" onClick={()=>setOpen(true)}>DM maps</button>{open&&<Maps key={api.userId+':'+campaignId} api={api} campaignId={campaignId} roster={roster} close={()=>setOpen(false)}/>}</>;
 }

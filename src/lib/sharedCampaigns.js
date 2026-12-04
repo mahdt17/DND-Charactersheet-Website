@@ -100,6 +100,13 @@ export function campaignService(client,userId) {
       return result(client.rpc('ledger_map_catalog',{p_campaign:id}));
     },
     mapFloor(id,floor) { return result(client.rpc('ledger_map_floor',{p_campaign:id,p_floor:floor})); },
+    mapActors(campaign,floor,encounter=null) {
+      return result(client.rpc('ledger_map_actors',{p_campaign:campaign,p_floor:floor,p_encounter:encounter}));
+    },
+    saveMapActor(campaign,floor,encounter,id,revision,commandId,value) {
+      return result(client.rpc('ledger_set_map_actor',{p_campaign:campaign,p_floor:floor,p_encounter:encounter,
+        p_actor:id,p_revision:revision,p_command:commandId,p_value:value}));
+    },
     manageMap(campaign,operation,scene,floor,revision,value={}) {
       return result(client.rpc('ledger_manage_map',{p_campaign:campaign,p_operation:operation,p_scene:scene,
         p_floor:floor,p_revision:revision,p_value:value}));

@@ -5,7 +5,16 @@ on:
       - 'src/LiveCombat.jsx'
       - 'src/CampaignMaps.jsx'
       - 'src/FloorFeatures.jsx'
+      - 'src/MapActors.jsx'
+      - 'src/lib/mapActors.mjs'
+      - 'tests/map-actors.mjs'
+      - 'tests/browser-map-actors.mjs'
+      - 'tests/map-actors.sql'
+      - 'supabase/map_actors.sql'
       - 'src/ShapeControls.jsx'
+      - 'src/EditMapSketch.jsx'
+      - 'src/lib/sketchBounds.mjs'
+      - 'supabase/edit_map_sketches.sql'
       - 'src/ManageCampaignMap.jsx'
       - 'src/lib/floorFeatures.mjs'
       - 'src/lib/mapShapes.mjs'
@@ -55,7 +64,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: node --test tests/campaign-sync.mjs tests/map-drawing.mjs tests/map-image.mjs tests/map-image-service.mjs tests/map-grid.mjs tests/map-shapes.mjs tests/floor-features.mjs
+      - run: node --test tests/campaign-sync.mjs tests/map-drawing.mjs tests/map-image.mjs tests/map-image-service.mjs tests/map-grid.mjs tests/map-shapes.mjs tests/floor-features.mjs tests/map-actors.mjs
       - run: npm ci
       - uses: supabase/setup-cli@v1
         with:
@@ -77,8 +86,11 @@ jobs:
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/live_turn_clock.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/campaign_maps.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/manage_campaign_maps.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/edit_map_sketches.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/map_actors.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/campaign-maps.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/manage-campaign-maps.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/map-actors.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/live-turn-clock.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/shared-campaigns.sql -f tests/live-campaign-play.sql
           npm run build

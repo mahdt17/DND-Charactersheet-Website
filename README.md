@@ -105,3 +105,7 @@ The browser converts the image to WebP before upload, with a maximum edge of 2,0
 Apply `supabase/manage_campaign_maps.sql` in one transaction after the campaign map schema to enable map and floor settings. **Edit floor** changes the name and elevation. Deletion asks for confirmation and checks for intervening edits.
 
 Use **Map layers** to choose which kinds of marks appear on your device. A hidden grid still permits snapping. Set **Grid shape** to square or hex, or turn off **Show 5-ft grid** for a gridless view. The ruler always measures the straight-line distance in feet. Line, rectangle and corridor tools save editable drawing-layer content as strokes or polygon outlines. The **Terrain, objects and notes** tool saves labeled footprints on the selected floor and supports moving, resizing, erasing, undo and redo. Terrain and obstacle marks currently serve as DM annotations.
+
+Apply `supabase/edit_map_sketches.sql` and `supabase/map_actors.sql` after map management, each in one transaction. Choose **Move or resize drawing** to edit a saved outline and undo or redo its geometry change.
+
+Use **Actors** to place characters, monsters, mounts and companions. You can assign a controller, link a companion to a parent actor, or duplicate an enemy with independent hit points. A linked character uses HP from its sheet. Encounter-only tokens expire when the encounter ends. Permanent actors stay on the floor. Dismiss a token to hide it and restore it from the actor list.

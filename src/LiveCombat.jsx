@@ -3,7 +3,7 @@ import EncounterLogs from './EncounterLogs';
 import EncounterPicker from './EncounterPicker';
 import {watchRoster} from './lib/sharedCampaigns';
 
-function useEncounter(api,campaignId){
+export function useEncounter(api,campaignId){
   const [snapshot,setSnapshot]=useState(null),[revision,setRevision]=useState(0);
   const refresh=useCallback(()=>setRevision(n=>n+1),[]);
   useEffect(()=>{

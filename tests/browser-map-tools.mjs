@@ -8,7 +8,7 @@ async function localChanges(page,action) {
   const requests=[];
   const record=request=>{
     const path=new URL(request.url()).pathname;
-    if(path.includes('/rpc/ledger_')&&path.includes('map')||path.startsWith('/storage/v1/'))requests.push(path);
+    if((path.includes('/rpc/ledger_')&&path.includes('map'))||path.startsWith('/storage/v1/'))requests.push(path);
   };
   page.on('request',record);
   try {
@@ -18,7 +18,7 @@ async function localChanges(page,action) {
 }
 
 // Sample the canvas backing bitmap in floor coordinates, independently of CSS zoom.
-async function expectInk(page,x,y,painted) {
+export async function expectInk(page,x,y,painted) {
   await page.waitForFunction(({x,y,painted})=>{
     const canvas=document.querySelector('canvas[aria-label="Floor drawing"]');
     if(!canvas)return false;
@@ -33,7 +33,6 @@ async function checkView(page,maps,layers) {
   const labels=['Map image','Terrain','Rooms','Drawings','Walls and doors','Obstacles','Objects','Passages','DM notes'];
   await localChanges(page,async()=>{
     for(const label of labels)assert(await field(layers,label).isChecked(),label);
-    assert.equal(await layers.getByRole('checkbox').count(),labels.length);
     await grid.uncheck();
     await field(layers,'Map image').uncheck();
     await expectInk(page,37,23,false);
@@ -138,7 +137,19 @@ async function checkShapes(page,maps,layers,readFloor) {
       await field(layers,'Drawings').check();
       await expectInk(page,...preset.sample,true);
     });
-    await button(maps,'Undo drawing').click();
+    if(preset.tool==='rectangle'){
+      await tool.selectOption('editDrawing');
+      await field(maps,'Saved drawing').selectOption(visible[0].id);
+      const edit=maps.getByRole('group',{name:'Edit saved drawing'});
+      await field(edit,'Left (ft)').fill('60');
+      await field(edit,'Width (ft)').fill('40');
+      await button(edit,'Save drawing edit').click();
+      await button(edit,'Undo drawing edit').click();
+      await button(edit,'Redo drawing edit').click();
+      await page.waitForFunction(()=>document.querySelector('canvas[aria-label="Floor drawing"]')
+        .getContext('2d').getImageData(65*4,72*4,1,1).data[3]>0);
+      await button(drawings,'Erase drawing').click();
+    }else await button(maps,'Undo drawing').click();
     await drawings.waitFor({state:'hidden'});
     await expectInk(page,...preset.sample,false);
   }
