@@ -5,6 +5,7 @@ import {chromium} from 'playwright';
 import {checkBackdrop,checkPrivateImage,importFloorImage} from './browser-map-images.mjs';
 import {exerciseMapTools} from './browser-map-tools.mjs';
 import {exerciseMapActors} from './browser-map-actors.mjs';
+import {exercisePlayerMap} from './browser-player-map.mjs';
 
 const url=process.env.VITE_SUPABASE_URL,key=process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 if(!['127.0.0.1','localhost'].includes(new URL(url).hostname))throw Error('This test requires a local Supabase instance.');
@@ -246,6 +247,10 @@ try {
   await button(player,'Join and share sheet').click();
   await player.getByText('Sheet shared with your DM.',{exact:true}).waitFor();
   await checkPrivateImage(fixtureClients.get('player'),imagePath);
+  const dmClient=fixtureClients.get('dm'),playerClient=fixtureClients.get('player');
+  const membership=await playerClient.from('ledger_campaign_sheets').select('character_id').eq('campaign_id',invite).single();
+  assert.ifError(membership.error);
+  await exercisePlayerMap({dm,player,dmClient,playerClient,campaignId:invite,characterId:membership.data.character_id});
   await dm.getByRole('button',{name:/Arden · Level 1 Fighter/}).click();
   const viewer=dm.getByRole('article',{name:'Live character sheet'});
   await viewer.locator('.sheet-layout .sheet-left .ability-grid').waitFor();

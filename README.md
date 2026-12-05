@@ -109,3 +109,5 @@ Use **Map layers** to choose which kinds of marks appear on your device. A hidde
 Apply `supabase/edit_map_sketches.sql` and `supabase/map_actors.sql` after map management, each in one transaction. Choose **Move or resize drawing** to edit a saved outline and undo or redo its geometry change.
 
 Use **Actors** to place characters, monsters, mounts and companions. You can assign a controller, link a companion to a parent actor, or duplicate an enemy with independent hit points. A linked character uses HP from its sheet. Encounter-only tokens expire when the encounter ends. Permanent actors stay on the floor. Dismiss a token to hide it and restore it from the actor list.
+
+Apply `supabase/player_maps.sql` after `supabase/map_actors.sql`. In **DM maps**, enter a player-facing floor label and choose **Publish floor**. Players can use **Open map** on a shared character sheet during exploration or combat. The published view shows actors linked to that character or delegated to its player. **Unpublish floor** withdraws access.
