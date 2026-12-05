@@ -10,10 +10,10 @@ assert(['127.0.0.1','localhost','[::1]'].includes(base.hostname) && ['http:','ht
 const apiKey=process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 assert(apiKey,'Set VITE_SUPABASE_PUBLISHABLE_KEY to the local publishable/anon key');
 const budget=250*1024;
-const campaign=randomUUID(), floor=randomUUID();
+const fixtureId=randomUUID(), floor=randomUUID();
 const sketchCount=80, pointCount=128, roomCount=40, doorCount=40, featureCount=40;
 const kinds=['terrain','obstacle','object','note'];
-let session;
+let session, campaign;
 
 async function request(path,method,body,headers={}) {
   const response=await fetch(new URL(path,base.origin),{
@@ -59,10 +59,13 @@ function bounds() {
 try {
   // The local CLI's default email/password signup returns a confirmed session without a mail service.
   session=await (await request('/auth/v1/signup','POST',{
-    email:'projection-'+campaign+'@example.com',password:'Local-budget-'+randomUUID()
+    email:'projection-'+fixtureId+'@example.com',password:'Local-budget-'+randomUUID()
   })).json();
   assert(session.access_token && session.user?.id,'Local email/password signup must return a DM session');
-  await request('/rest/v1/ledger_campaigns','POST',{id:campaign,name:'DM floor projection budget'});
+  const created=await request('/rest/v1/ledger_campaigns?select=id','POST',
+    {name:'DM floor projection budget'},{Prefer:'return=representation'});
+  [{id:campaign}]=await created.json();
+  assert(campaign,'Campaign creation must return its generated ID');
   await prepare('scene',floor,null,{name:'Flooded archive'});
 
   // The RPC serializes writes on the campaign. Send one at a time so cleanup cannot race pending writes.
@@ -97,8 +100,7 @@ try {
   console.log('DM ledger_map_floor: '+bytes.byteLength+' UTF-8 bytes, '+compressed+' gzip bytes (budget '+budget+' bytes)');
   assert(compressed<=budget,'Representative DM floor exceeds the 250 KiB gzip budget');
 } finally {
-  if(session?.access_token && session.user?.id) {
-    // The fixture ID is set before insertion, so cleanup also covers a lost creation response.
+  if(campaign) {
     await request('/rest/v1/ledger_campaigns?id=eq.'+campaign+'&dm_id=eq.'+session.user.id,'DELETE');
   }
 }
