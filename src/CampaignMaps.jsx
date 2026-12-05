@@ -499,7 +499,7 @@ function Maps({api,campaignId,close,roster,characters}){
         <button className="l-button" disabled={busy||!floorName.trim()}>Add floor</button></form>
       <ManageCampaignMap key={scene.id+':'+(floor?.id||'')} api={api} campaignId={campaignId}
         scene={scene} floor={floor} onSaved={reloadCatalog}/>
-      {floor&&<PublishFloor key={floor.id} api={api} campaignId={campaignId} floorId={floor.id}/>}
+      {floor&&<PublishFloor api={api} campaignId={campaignId} floorId={floor.id}/>}
       {encounterError&&<p role="alert">{encounterError} <button type="button" className="l-button" onClick={refreshEncounter}>Retry encounter</button></p>}
       {floor&&<FloorEditor key={floor.id} api={api} campaignId={campaignId} id={floor.id} floors={scene.floors} view={view} updateView={updateView}
         roster={roster} characters={characters} encounterId={encounter===undefined?undefined:encounter?.id||null}/>}</>}
