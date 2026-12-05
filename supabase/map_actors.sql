@@ -97,7 +97,7 @@ begin
   requested_controller:=(p_value->>'controllerId')::uuid; requested_parent:=(p_value->>'parentId')::uuid;
   requested_source:=case when p_value ? 'sourceRef' then p_value->>'sourceRef' else actor.source_ref end;
   if requested_source like 'sheet:%' and requested_source is distinct from actor.source_ref and
-     not exists(select from public.characters ch where ch.user_id=auth.uid() and ch.id=substr(requested_source,6))
+     not exists(select from public.characters ch where ch.user_id=auth.uid() and ch.id=substr(requested_source,length('sheet:')+1))
      then raise exception 'DM source sheet unavailable.'; end if;
   if requested_owner is not null and not exists(select from public.ledger_campaign_sheets m
     where m.campaign_id=p_campaign and m.user_id=requested_owner and m.character_id=requested_sheet) then raise exception 'Sheet unavailable.'; end if;
