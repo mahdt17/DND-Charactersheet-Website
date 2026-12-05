@@ -29,3 +29,4 @@ body:has(> .player-map-sidecar) > #root { min-width: 0; }
   }
 }
 .player-map-window { max-width: 90rem; margin: auto; padding: 1rem; }
+[aria-label="Visible map actors"] button[aria-pressed="true"] { outline: 2px solid currentColor; }

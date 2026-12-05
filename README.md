@@ -112,6 +112,8 @@ Use **Actors** to place characters, monsters, mounts and companions. You can ass
 
 Apply `supabase/player_maps.sql` after `supabase/map_actors.sql`. In **DM maps**, enter a player-facing floor label and choose **Publish floor**. Players can use **Open map** on a shared character sheet during exploration or combat. The published view shows actors linked to that character or delegated to its player. **Unpublish floor** withdraws access.
 
-Apply `supabase/player_map_geometry.sql` after the player maps migration. Use **Share floor geometry** to give players a copy of an individual room, outline, or terrain, obstacle or object footprint. Later edits to the private shape appear for players when the DM chooses **Refresh shared shape**. **Withdraw shape** removes the copy. Players can dock the map beside their character sheet or open it fullscreen.
+Apply `supabase/player_map_geometry.sql` after the player maps migration. Use **Share floor geometry** to give players a copy of an individual room, outline, or terrain, obstacle or object footprint. Later edits to the private shape appear for players when the DM chooses **Refresh shared shape**. **Withdraw shape** removes the copy.
+
+Players can select a token on the map or in the actor list, change the grid and zoom, and dock the map beside the sheet, enter fullscreen, or open a separate window. The separate window stays linked to the open sheet and keeps the same floor, selected token, grid and zoom. Closing that window returns the map to the sheet.
 
 In the DM actor editor, **Choose actor source** starts a token from a compendium monster or one of the DM's saved character sheets. Copies of monsters track their own hit points. A token linked to a saved sheet displays HP from that character.

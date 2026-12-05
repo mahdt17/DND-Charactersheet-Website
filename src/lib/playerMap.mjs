@@ -17,6 +17,15 @@ export async function readPlayerMap(api,campaignId,characterId,requestedId){
 export const geometryNames={room:'Room',terrain:'Terrain',object:'Object',obstacle:'Obstacle',
   polygon:'Polygon',freehand:'Freehand stroke'};
 
+export function actorAtPoint(actors,{x,y}){
+  let closest=null,distance=3**2;
+  for(const actor of actors){
+    const d=(actor.x-x)**2+(actor.y-y)**2;
+    if(d<=distance){closest=actor;distance=d;}
+  }
+  return closest;
+}
+
 export function drawPlayerGeometry(ctx,geometry,color){
   ctx.save();ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=.55;ctx.lineJoin='round';
   for(const shape of geometry){

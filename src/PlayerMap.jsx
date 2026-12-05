@@ -4,11 +4,11 @@ import Dialog from './Dialog';
 import './playerMap.css';
 import {watchRoster} from './lib/sharedCampaigns';
 import {drawMapActors,actorKinds} from './lib/mapActors.mjs';
-import {floorWidth,floorDepth} from './lib/mapDrawing.mjs';
+import {floorWidth,floorDepth,drawingPoint} from './lib/mapDrawing.mjs';
 import {drawMapGrid} from './lib/mapGrid.mjs';
-import {readPlayerMap,drawPlayerGeometry,geometryNames} from './lib/playerMap.mjs';
+import {readPlayerMap,drawPlayerGeometry,geometryNames,actorAtPoint} from './lib/playerMap.mjs';
 
-function Board({floor,zoom,grid}){
+function Board({floor,zoom,grid,actor,onSelect}){
   const canvas=useRef(null);
   useLayoutEffect(()=>{
     const node=canvas.current,ctx=node?.getContext('2d');
@@ -19,11 +19,19 @@ function Board({floor,zoom,grid}){
     ctx.strokeStyle=color;ctx.lineWidth=.18;ctx.globalAlpha=.22;
     drawMapGrid(ctx,grid,floorWidth,floorDepth);ctx.globalAlpha=1;
     drawPlayerGeometry(ctx,floor.geometry,color);
-    drawMapActors(ctx,floor.actors,color);ctx.restore();
-  },[floor,grid]);
+    drawMapActors(ctx,floor.actors,color);
+    if(actor){
+      ctx.beginPath();ctx.arc(actor.x,actor.y,3.1,0,2*Math.PI);
+      ctx.strokeStyle=color;ctx.lineWidth=.6;ctx.stroke();
+    }
+    ctx.restore();
+  },[floor,grid,actor]);
   return <div tabIndex={0} className="map-viewport" role="region" aria-label="Scrollable player map">
     <canvas ref={canvas} aria-label="Player floor map" role="img" width={800} height={600}
-      className="map-drawing-board" style={{width:zoom*100+'%',cursor:'default'}}/>
+      className="map-drawing-board" style={{width:zoom*100+'%',cursor:'pointer'}} onClick={event=>{
+        const point=drawingPoint(event.clientX,event.clientY,event.currentTarget.getBoundingClientRect(),false);
+        onSelect(actorAtPoint(floor.actors,point)?.id??null);
+      }}/>
   </div>;
 }
 
@@ -32,6 +40,7 @@ function MapView({api,campaignId,characterId,close}){
   const [retry,setRetry]=useState(0),[zoom,setZoom]=useState(1);
   const [fullscreen,setFullscreen]=useState(false),[screenError,setScreenError]=useState('');
   const [docked,setDocked]=useState(false);
+  const [actorId,setActorId]=useState(null);
   const [grid,setGrid]=useState('square'),[popup,setPopup]=useState(null);
   const viewDocument=popup?.document??document;
   const surface=useRef(null);
@@ -70,7 +79,8 @@ function MapView({api,campaignId,characterId,close}){
   },[docked]);
   useEffect(()=>watchRoster(api,campaignId,value=>{
     setSnapshot({...value,requested});setError('');
-  },()=>{setSnapshot(null);setError('The player map could not be loaded.');},
+    setActorId(id=>value.floor?.actors.some(actor=>actor.id===id)?id:null);
+  },()=>{setSnapshot(null);setActorId(null);setError('The player map could not be loaded.');},
   ()=>readPlayerMap(api,campaignId,characterId,requested),{refreshOnTurn:true,viewDocument}),[api,campaignId,characterId,requested,retry,viewDocument]);
   useEffect(()=>{
     const update=()=>setFullscreen(Boolean(surface.current)&&viewDocument.fullscreenElement===surface.current);
@@ -86,11 +96,12 @@ function MapView({api,campaignId,characterId,close}){
     }catch{setScreenError('Fullscreen is unavailable.');}
   }
   const floor=requested===snapshot?.requested?snapshot.floor:null;
+  const actor=floor?.actors.find(row=>row.id===actorId);
   const contents=<div ref={surface} tabIndex={-1} style={fullscreen?{overflow:'auto',background:'var(--bg, Canvas)',padding:'1rem'}:undefined}>
       <div className="l-toolbar">
         {snapshot?.catalog.length>0&&<label className="l-field">Published floor
           <select aria-label="Published floor" value={floor?.id??(snapshot.catalog.some(map=>map.id===requested)?requested:'')}
-            onChange={e=>{setRequested(e.target.value);setZoom(1);}}>
+            onChange={e=>{setRequested(e.target.value);setActorId(null);setZoom(1);}}>
             {!floor&&!snapshot.catalog.some(map=>map.id===requested)&&<option value="">Choose a floor</option>}
             {snapshot.catalog.map(map=><option key={map.id} value={map.id}>{map.label}</option>)}
           </select></label>}
@@ -114,7 +125,7 @@ function MapView({api,campaignId,characterId,close}){
       {!error&&(!snapshot||snapshot.requested!==requested)&&<p role="status">Loading player map.</p>}
       {snapshot?.catalog.length===0&&<p role="status">No floors are currently published.</p>}
       {floor&&<>
-        <Board floor={floor} zoom={zoom} grid={grid}/>
+        <Board floor={floor} zoom={zoom} grid={grid} actor={actor} onSelect={setActorId}/>
         <p>200 x 150 ft{grid!=='none'&&' · 5-ft grid'}</p>
         {!!floor.geometry.length&&<details><summary>Published geometry</summary>
           <ul aria-label="Published map geometry">{floor.geometry.filter(s=>Object.hasOwn(geometryNames,s.kind)).map(s=><li key={s.id}>
@@ -122,7 +133,8 @@ function MapView({api,campaignId,characterId,close}){
               s.width+' x '+s.depth+' ft at ('+s.x+', '+s.y+')'}
           </li>)}</ul></details>}
         {floor.actors.length?<ul aria-label="Visible map actors">{floor.actors.map(actor=><li key={actor.id}>
-          <strong>{actor.name}</strong> · {actorKinds[actor.kind]} · ({actor.x}, {actor.y}) ft
+          <button type="button" className="l-button" aria-pressed={actorId===actor.id}
+            onClick={()=>setActorId(actor.id===actorId?null:actor.id)}>{actor.name}</button> · {actorKinds[actor.kind]} · ({actor.x}, {actor.y}) ft
         </li>)}</ul>:<p role="status">No actors are visible on this floor.</p>}
       </>}
     </div>;

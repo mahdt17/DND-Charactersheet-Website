@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readPlayerMap,drawPlayerGeometry} from '../src/lib/playerMap.mjs';
+import {readPlayerMap,drawPlayerGeometry,actorAtPoint} from '../src/lib/playerMap.mjs';
+
+test('map clicks select the nearest visible token and prefer the upper token on a tie',()=>{
+  const a={id:'a',x:10,y:10},b={id:'b',x:12,y:10};
+  assert.equal(actorAtPoint([a,b],{x:10,y:11}),a);
+  assert.equal(actorAtPoint([a,b],{x:11,y:10}),b);
+  assert.equal(actorAtPoint([a,b],{x:12,y:14}),null);
+});
 
 test('player reads use only published map IDs scoped to the active campaign and character',async()=>{
   const catalog=[{id:'west-public',label:'West gate'},{id:'east-public',label:'East gate'}];

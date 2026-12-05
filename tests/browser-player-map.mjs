@@ -153,6 +153,12 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   assert.equal(await rpc(playerClient,'ledger_player_map',{...membership,p_map:floorId}),null);
   assert.equal(await rpc(playerClient,'ledger_player_map_geometry',{...wrongSheet,p_map:publicId}),null);
   await checkGeometry({maps,view,playerClient,membership,publicId,privateNote,noteId});
+  await button(list,owned).focus();
+  await button(list,owned).press('Space');
+  assert.equal(await button(list,owned).getAttribute('aria-pressed'),'true');
+  const size=await canvas.boundingBox();
+  await canvas.click({position:{x:size.width*26/200,y:size.height*33/150}});
+  assert.equal(await button(list,controlled).getAttribute('aria-pressed'),'true');
   await checkDock(player,view,publicId,controlled);
 
   await field(view,'Player map grid').selectOption('none');
@@ -161,6 +167,7 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   ]);
   const detached=popup.getByRole('main',{name:'Player map'});
   await detached.getByText(controlled,{exact:true}).waitFor();
+  assert.equal(await button(detached,controlled).getAttribute('aria-pressed'),'true');
   assert.equal(await field(detached,'Player map grid').inputValue(),'none');
   assert.equal(await field(detached,'Published floor').inputValue(),publicId);
   assert.equal(await field(detached,'Player map zoom').inputValue(),'1.5');
