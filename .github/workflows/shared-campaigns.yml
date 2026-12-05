@@ -87,6 +87,7 @@ jobs:
       - name: Start isolated campaign backend
         run: |
           supabase init
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
           python3 - <<'PY'
           import pathlib, re, socket
           config = pathlib.Path('supabase/config.toml')
