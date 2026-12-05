@@ -28,3 +28,4 @@ body:has(> .player-map-sidecar) > #root { min-width: 0; }
     border-bottom: 1px solid var(--border, currentColor);
   }
 }
+.player-map-window { max-width: 90rem; margin: auto; padding: 1rem; }

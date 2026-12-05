@@ -163,17 +163,17 @@ export function campaignService(client,userId) {
     combat(id,encounter,action,payload={}) {
       return result(client.rpc('ledger_combat_command',{p_campaign:id,p_encounter:encounter,p_action:action,p_payload:payload}));
     },
-    subscribe(id,refresh) {
+    subscribe(id,refresh,viewDocument=globalThis.document) {
       let entry=channels.get(id);
       if(entry){
-        entry.listeners.add(refresh);
+        entry.listeners.set(refresh,viewDocument);
       }else{
-        const listeners=new Set([refresh]);
+        const listeners=new Map([[refresh,viewDocument]]);
         const channel=client.channel('dm-campaign-'+id+'-'+crypto.randomUUID());
         entry={listeners,channel};
         channels.set(id,entry);
         let lastRevision,reading=false;
-        function notify(){for(const watcher of listeners)watcher();}
+        function notify(){for(const watcher of listeners.keys())watcher();}
         function observe(revision){
           if(lastRevision===revision)return;
           lastRevision=revision;notify();
@@ -181,7 +181,7 @@ export function campaignService(client,userId) {
         // A connected socket can miss a change. Compare one small revision for all
         // views, then fetch their content only when the campaign actually changes.
         async function checkRevision(){
-          if(document.hidden||reading)return;
+          if(reading||![...listeners.values()].some(view=>!view?.hidden))return;
           reading=true;
           const before=lastRevision;
           try{
@@ -205,7 +205,7 @@ export function campaignService(client,userId) {
 }
 
 // Coalesce notifications during a fetch. Ignore any result that arrives after leaving the view.
-export function watchRoster(api,id,onRows,onError,read=api.roster,{refreshOnTurn=false}={}) {
+export function watchRoster(api,id,onRows,onError,read=api.roster,{refreshOnTurn=false,viewDocument=document}={}) {
   let stopped=false,running=false,again=false;
   async function refresh() {
     if(stopped)return;
@@ -218,13 +218,14 @@ export function watchRoster(api,id,onRows,onError,read=api.roster,{refreshOnTurn
     }while(again&&!stopped);
     running=false;
   }
-  const focus=()=>{if(!document.hidden)void refresh();};
+  const viewWindow=viewDocument.defaultView||window;
+  const focus=()=>{if(!viewDocument.hidden)void refresh();};
   const interval=id?null:setInterval(focus,10000);
-  const unsubscribe=id?api.subscribe(id,focus):()=>{};
+  const unsubscribe=id?api.subscribe(id,focus,viewDocument):()=>{};
   if(refreshOnTurn)window.addEventListener('ledger-turn-advanced',focus);
-  window.addEventListener('focus',focus);
-  document.addEventListener('visibilitychange',focus);
+  viewWindow.addEventListener('focus',focus);
+  viewDocument.addEventListener('visibilitychange',focus);
   void refresh();
-  return ()=>{stopped=true;clearInterval(interval);window.removeEventListener('ledger-turn-advanced',focus);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus);unsubscribe();};
+  return ()=>{stopped=true;clearInterval(interval);window.removeEventListener('ledger-turn-advanced',focus);viewWindow.removeEventListener('focus',focus);viewDocument.removeEventListener('visibilitychange',focus);unsubscribe();};
 }
 

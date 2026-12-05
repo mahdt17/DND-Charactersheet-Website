@@ -155,9 +155,22 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   await checkGeometry({maps,view,playerClient,membership,publicId,privateNote,noteId});
   await checkDock(player,view,publicId,controlled);
 
-  // The already-open player view must drop the projection when the DM withdraws it.
+  await field(view,'Player map grid').selectOption('none');
+  const [popup]=await Promise.all([
+    player.waitForEvent('popup'),button(view,'Open in separate window').click()
+  ]);
+  const detached=popup.getByRole('main',{name:'Player map'});
+  await detached.getByText(controlled,{exact:true}).waitFor();
+  assert.equal(await field(detached,'Player map grid').inputValue(),'none');
+  assert.equal(await field(detached,'Published floor').inputValue(),publicId);
+  assert.equal(await field(detached,'Player map zoom').inputValue(),'1.5');
+  await button(player,'Focus map window').waitFor();
+  // Revoked content must disappear in the second window while the player uses the sheet.
   await button(publish,'Unpublish floor').click();
   await button(publish,'Publish floor').waitFor();
+  await detached.getByText('No floors are currently published.',{exact:true}).waitFor();
+  await field(detached,'Player floor map').waitFor({state:'hidden'});
+  await popup.close({runBeforeUnload:true});
   await empty.waitFor();
   await canvas.waitFor({state:'hidden'});
   assert.equal(await view.getByText(owned,{exact:false}).count(),0);
