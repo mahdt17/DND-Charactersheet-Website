@@ -52,5 +52,15 @@ test('one revision read catches missed events and idle views avoid content refet
   document.hidden=true;revision=3;await check();assert.equal(revisionReads,4);
   document.hidden=false;await check();assert.equal(contentReads,baseline+4);
   revision=null;await check();assert.equal(contentReads,baseline+6);
-  a();assert.equal(timers.size,1);b();assert.equal(timers.size,0);
+  const popup=new EventTarget();
+  popup.defaultView=new EventTarget();popup.hidden=false;
+  let popupReads=0;
+  const detach=watchRoster(api,'one',()=>{},assert.fail,async()=>++popupReads,{viewDocument:popup});
+  await Promise.resolve();
+  document.hidden=true;revision=4;
+  await check();
+  assert.equal(popupReads,2);assert.equal(contentReads,baseline+6);
+  popup.hidden=true;const before=revisionReads;await check();assert.equal(revisionReads,before);
+  popup.hidden=false;popup.defaultView.dispatchEvent(new Event('focus'));assert.equal(popupReads,3);
+  detach();a();assert.equal(timers.size,1);b();assert.equal(timers.size,0);
 });

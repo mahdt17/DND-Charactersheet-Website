@@ -3,6 +3,50 @@ on:
   pull_request:
     paths:
       - 'src/LiveCombat.jsx'
+      - 'src/CampaignMaps.jsx'
+      - 'src/FloorFeatures.jsx'
+      - 'src/MapActors.jsx'
+      - 'src/PlayerMap.jsx'
+      - 'src/playerMap.css'
+      - 'src/MapActorSource.jsx'
+      - 'src/lib/mapActorSource.mjs'
+      - 'tests/map-actor-source.mjs'
+      - 'src/lib/playerMap.mjs'
+      - 'tests/player-map.mjs'
+      - 'src/PublishFloor.jsx'
+      - 'src/ShareMapGeometry.jsx'
+      - 'supabase/player_map_geometry.sql'
+      - 'tests/player-map-geometry.sql'
+      - 'tests/browser-player-map.mjs'
+      - 'supabase/player_maps.sql'
+      - 'tests/player-maps.sql'
+      - 'tests/map-projection-budget.mjs'
+      - 'src/lib/mapActors.mjs'
+      - 'tests/map-actors.mjs'
+      - 'tests/browser-map-actors.mjs'
+      - 'tests/map-actors.sql'
+      - 'supabase/map_actors.sql'
+      - 'src/ShapeControls.jsx'
+      - 'src/EditMapSketch.jsx'
+      - 'src/lib/sketchBounds.mjs'
+      - 'supabase/edit_map_sketches.sql'
+      - 'src/ManageCampaignMap.jsx'
+      - 'src/lib/floorFeatures.mjs'
+      - 'src/lib/mapShapes.mjs'
+      - 'src/lib/mapGrid.mjs'
+      - 'tests/map-shapes.mjs'
+      - 'tests/map-grid.mjs'
+      - 'tests/floor-features.mjs'
+      - 'tests/browser-map-tools.mjs'
+      - 'supabase/manage_campaign_maps.sql'
+      - 'tests/manage-campaign-maps.sql'
+      - 'src/MapImageEditor.jsx'
+      - 'src/lib/mapImage.mjs'
+      - 'tests/*map-image*.mjs'
+      - 'src/lib/mapDrawing.mjs'
+      - 'tests/map-drawing.mjs'
+      - 'supabase/campaign_maps.sql'
+      - 'tests/campaign-maps.sql'
       - 'src/EncounterLogs.jsx'
       - 'supabase/encounter_logs.sql'
       - 'supabase/live_turn_clock.sql'
@@ -35,7 +79,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: node --test tests/campaign-sync.mjs
+      - run: node --test tests/campaign-sync.mjs tests/map-drawing.mjs tests/map-image.mjs tests/map-image-service.mjs tests/map-grid.mjs tests/map-shapes.mjs tests/floor-features.mjs tests/map-actors.mjs tests/map-actor-source.mjs tests/player-map.mjs
       - run: npm ci
       - uses: supabase/setup-cli@v1
         with:
@@ -43,7 +87,18 @@ jobs:
       - name: Start isolated campaign backend
         run: |
           supabase init
-          supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor > /dev/null
+          if [ ! -f supabase/config.toml ]; then supabase config convert --to toml; fi
+          python3 - <<'PY'
+          import pathlib, re, socket
+          config = pathlib.Path('supabase/config.toml')
+          with socket.socket() as available:
+              available.bind(('127.0.0.1', 0))
+              port = available.getsockname()[1]
+          contents, count = re.subn(r'(?m)^port = 54322$', f'port = {port}', config.read_text())
+          assert count == 1, 'Expected the generated local database port'
+          config.write_text(contents)
+          PY
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor > /dev/null
       - name: Check access policies and play two accounts
         env:
           CAMPAIGN_TEST_URL: http://127.0.0.1:4173/DND-Charactersheet-Website/
@@ -55,6 +110,18 @@ jobs:
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/private_encounter_initiative.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/encounter_logs.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/live_turn_clock.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/campaign_maps.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/manage_campaign_maps.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/edit_map_sketches.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/map_actors.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/player_maps.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/player_map_geometry.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/campaign-maps.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/manage-campaign-maps.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/map-actors.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/player-maps.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/player-map-geometry.sql
+          node tests/map-projection-budget.mjs
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/live-turn-clock.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/shared-campaigns.sql -f tests/live-campaign-play.sql
           npm run build

@@ -13,6 +13,42 @@ export function campaignService(client,userId) {
   const sheets=()=>client.from('ledger_campaign_sheets');
   const channels=new Map();
   const encounterReads=new Map();
+  const mapImages=()=>client.storage.from('ledger-map-images');
+
+  // A claim fixes the object's generation before Storage removes its bytes.
+  // Unfinished claims remain available on a later visit, including after a campaign is deleted.
+  async function cleanupMapImages() {
+    try {
+      let paths;
+      const attempted=new Set();
+      do {
+        paths=await result(client.rpc('ledger_claim_map_image_cleanup'));
+        if(!paths.length||paths.some(path=>attempted.has(path)))return;
+        paths.forEach(path=>attempted.add(path));
+        await result(mapImages().remove(paths));
+        await result(client.rpc('ledger_finish_map_image_cleanup',{p_paths:paths}));
+      } while(paths.length===100);
+    } catch {
+      // Cleanup is opportunistic. A failed cleanup must not invalidate a committed edit.
+    }
+  }
+
+  async function uploadMapImage(campaign,hash,blob) {
+    if(blob.type!=='image/webp'||!blob.size||blob.size>2*1024*1024)
+      throw Error('Map images must be WebP files of at most 2 MiB.');
+    await cleanupMapImages();
+    const reserve=()=>result(client.rpc('ledger_reserve_map_image',{p_campaign:campaign,p_hash:hash}));
+    const reservation=await reserve();
+    if(reservation.exists)return;
+    try {
+      await result(mapImages().upload(reservation.path,blob,{contentType:'image/webp',upsert:false}));
+    } catch(error) {
+      // A competing tab may have uploaded the bytes, or Storage's reply may have been lost.
+      const confirmed=await reserve().catch(()=>null);
+      if(!confirmed?.exists||confirmed.path!==reservation.path)throw error;
+    }
+  }
+
   return {
     userId,
     async list() {
@@ -25,8 +61,10 @@ export function campaignService(client,userId) {
     start(name) {
       return result(campaigns().insert({name:name.trim()}).select(fields).single());
     },
-    removeCampaign(id) {
-      return result(campaigns().delete().eq('id',id).eq('dm_id',userId).select('id').single());
+    async removeCampaign(id) {
+      const removed=await result(campaigns().delete().eq('id',id).eq('dm_id',userId).select('id').single());
+      await cleanupMapImages();
+      return removed;
     },
     assign(code,characterId) {
       return result(sheets().insert({campaign_id:code.trim(),character_id:characterId}));
@@ -57,6 +95,58 @@ export function campaignService(client,userId) {
       const row=await result(sheets().select('campaign_id').eq('user_id',userId).eq('character_id',characterId).maybeSingle());
       return row?.campaign_id||'';
     },
+    mapCatalog(id) {
+      void cleanupMapImages();
+      return result(client.rpc('ledger_map_catalog',{p_campaign:id}));
+    },
+    mapFloor(id,floor) { return result(client.rpc('ledger_map_floor',{p_campaign:id,p_floor:floor})); },
+    mapPublication(campaign,floor) {
+      return result(client.rpc('ledger_map_publication',{p_campaign:campaign,p_floor:floor}));
+    },
+    setMapPublication(campaign,floor,revision,commandId,published,label) {
+      return result(client.rpc('ledger_set_map_publication',{p_campaign:campaign,p_floor:floor,p_revision:revision,
+        p_command:commandId,p_published:published,p_label:label}));
+    },
+    playerMaps(campaign,sheet) {
+      return result(client.rpc('ledger_player_maps',{p_campaign:campaign,p_sheet:sheet}));
+    },
+    playerMap(campaign,sheet,map) {
+      return result(client.rpc('ledger_player_map',{p_campaign:campaign,p_sheet:sheet,p_map:map}));
+    },
+    playerMapGeometry(campaign,sheet,map) {
+      return result(client.rpc('ledger_player_map_geometry',{p_campaign:campaign,p_sheet:sheet,p_map:map}));
+    },
+    mapGeometryShares(campaign,floor) {
+      return result(client.rpc('ledger_map_geometry_shares',{p_campaign:campaign,p_floor:floor}));
+    },
+    setMapGeometryShare(campaign,floor,sourceKind,source,sourceRevision,previous,command,shared) {
+      return result(client.rpc('ledger_set_map_geometry_share',{p_campaign:campaign,p_floor:floor,p_source_kind:sourceKind,
+        p_source:source,p_source_revision:sourceRevision,p_previous:previous,p_command:command,p_shared:shared}));
+    },
+    mapActors(campaign,floor,encounter=null) {
+      return result(client.rpc('ledger_map_actors',{p_campaign:campaign,p_floor:floor,p_encounter:encounter}));
+    },
+    saveMapActor(campaign,floor,encounter,id,revision,commandId,value) {
+      return result(client.rpc('ledger_set_map_actor',{p_campaign:campaign,p_floor:floor,p_encounter:encounter,
+        p_actor:id,p_revision:revision,p_command:commandId,p_value:value}));
+    },
+    manageMap(campaign,operation,scene,floor,revision,value={}) {
+      return result(client.rpc('ledger_manage_map',{p_campaign:campaign,p_operation:operation,p_scene:scene,
+        p_floor:floor,p_revision:revision,p_value:value}));
+    },
+    loadMapImage(path) { return result(mapImages().download(path)); },
+    async saveMapImage(campaign,floor,{hash,blob,scale,revision,commandId}) {
+      if((hash!==null&&(typeof hash!=='string'||!/^[0-9a-f]{64}$/.test(hash)))||(hash===null&&blob))
+        throw Error('Invalid map image fingerprint.');
+      if(blob)await uploadMapImage(campaign,hash,blob);
+      await result(client.rpc('ledger_set_map_image',{
+        p_campaign:campaign,p_floor:floor,p_hash:hash,p_scale:hash===null?null:scale??null,p_revision:revision,p_command:commandId,
+      }));
+      if(blob||hash===null)await cleanupMapImages();
+    },
+    prepareMap(campaign,operation,id,parent,value) {
+      return result(client.rpc('ledger_prepare_map',{p_campaign:campaign,p_operation:operation,p_id:id,p_parent:parent,p_value:value}));
+    },
     endedEncounters(id) { return result(client.rpc('ledger_ended_encounters',{p_campaign:id})); },
     downloadEncounter(id,encounter) { return result(client.rpc('ledger_download_encounter',{p_campaign:id,p_encounter:encounter})); },
     adjustEffect(campaign,member,effect,seconds) {
@@ -73,17 +163,17 @@ export function campaignService(client,userId) {
     combat(id,encounter,action,payload={}) {
       return result(client.rpc('ledger_combat_command',{p_campaign:id,p_encounter:encounter,p_action:action,p_payload:payload}));
     },
-    subscribe(id,refresh) {
+    subscribe(id,refresh,viewDocument=globalThis.document) {
       let entry=channels.get(id);
       if(entry){
-        entry.listeners.add(refresh);
+        entry.listeners.set(refresh,viewDocument);
       }else{
-        const listeners=new Set([refresh]);
+        const listeners=new Map([[refresh,viewDocument]]);
         const channel=client.channel('dm-campaign-'+id+'-'+crypto.randomUUID());
         entry={listeners,channel};
         channels.set(id,entry);
         let lastRevision,reading=false;
-        function notify(){for(const watcher of listeners)watcher();}
+        function notify(){for(const watcher of listeners.keys())watcher();}
         function observe(revision){
           if(lastRevision===revision)return;
           lastRevision=revision;notify();
@@ -91,7 +181,7 @@ export function campaignService(client,userId) {
         // A connected socket can miss a change. Compare one small revision for all
         // views, then fetch their content only when the campaign actually changes.
         async function checkRevision(){
-          if(document.hidden||reading)return;
+          if(reading||![...listeners.values()].some(view=>!view?.hidden))return;
           reading=true;
           const before=lastRevision;
           try{
@@ -115,7 +205,7 @@ export function campaignService(client,userId) {
 }
 
 // Coalesce notifications during a fetch. Ignore any result that arrives after leaving the view.
-export function watchRoster(api,id,onRows,onError,read=api.roster,{refreshOnTurn=false}={}) {
+export function watchRoster(api,id,onRows,onError,read=api.roster,{refreshOnTurn=false,viewDocument=document}={}) {
   let stopped=false,running=false,again=false;
   async function refresh() {
     if(stopped)return;
@@ -128,13 +218,14 @@ export function watchRoster(api,id,onRows,onError,read=api.roster,{refreshOnTurn
     }while(again&&!stopped);
     running=false;
   }
-  const focus=()=>{if(!document.hidden)void refresh();};
+  const viewWindow=viewDocument.defaultView||window;
+  const focus=()=>{if(!viewDocument.hidden)void refresh();};
   const interval=id?null:setInterval(focus,10000);
-  const unsubscribe=id?api.subscribe(id,focus):()=>{};
+  const unsubscribe=id?api.subscribe(id,focus,viewDocument):()=>{};
   if(refreshOnTurn)window.addEventListener('ledger-turn-advanced',focus);
-  window.addEventListener('focus',focus);
-  document.addEventListener('visibilitychange',focus);
+  viewWindow.addEventListener('focus',focus);
+  viewDocument.addEventListener('visibilitychange',focus);
   void refresh();
-  return ()=>{stopped=true;clearInterval(interval);window.removeEventListener('ledger-turn-advanced',focus);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus);unsubscribe();};
+  return ()=>{stopped=true;clearInterval(interval);window.removeEventListener('ledger-turn-advanced',focus);viewWindow.removeEventListener('focus',focus);viewDocument.removeEventListener('visibilitychange',focus);unsubscribe();};
 }
 

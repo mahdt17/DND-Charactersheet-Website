@@ -3,7 +3,7 @@ import EncounterLogs from './EncounterLogs';
 import EncounterPicker from './EncounterPicker';
 import {watchRoster} from './lib/sharedCampaigns';
 
-function useEncounter(api,campaignId){
+export function useEncounter(api,campaignId){
   const [snapshot,setSnapshot]=useState(null),[revision,setRevision]=useState(0);
   const refresh=useCallback(()=>setRevision(n=>n+1),[]);
   useEffect(()=>{
@@ -46,7 +46,7 @@ export function usePlayerCombat(api,characterId){
   }
   const turnSerial=encounter?.turn?.serial;
   useEffect(()=>{if(turnSerial!=null)window.dispatchEvent(new Event('ledger-turn-advanced'));},[turnSerial,encounter?.id]);
-  return {encounter,submitted,busy,initiative,error:error||membershipError||(encounter&&notice?.key===rollKey&&notice.error)};
+  return {campaignId,encounter,submitted,busy,initiative,error:error||membershipError||(encounter&&notice?.key===rollKey&&notice.error)};
 }
 
 function InitiativeOrder({encounter,onRemove,onVisibility,busy}){
