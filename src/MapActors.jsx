@@ -1,11 +1,13 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {actorKinds,actorValues,validActor,actorParents} from './lib/mapActors.mjs';
+import {actorKinds,validActor,actorParents} from './lib/mapActors.mjs';
+import MapActorSource from './MapActorSource';
+import {applyActorSource,sourcedActorValues} from './lib/mapActorSource.mjs';
 import {floorWidth,floorDepth} from './lib/mapDrawing.mjs';
 
 export {drawMapActors} from './lib/mapActors.mjs';
 
 const emptyActor={kind:'npc',name:'',x:0,y:0,dismissed:false,hp:null,maxHp:null,
-  ownerId:null,sheetId:null,controllerId:null,parentId:null};
+  ownerId:null,sheetId:null,controllerId:null,parentId:null,sourceRef:null};
 const field='l-field',button='l-button';
 const asNumber=value=>value===''?'':Number(value);
 
@@ -26,7 +28,7 @@ function SheetHP({api,campaignId,ownerId,sheetId}){
   </div>;
 }
 
-export default function MapActors({api,campaignId,floorId,position,actors=[],roster=[],encounterId,onSaved}){
+export default function MapActors({api,campaignId,floorId,position,actors=[],roster=[],characters=[],encounterId,onSaved}){
   const [draft,setDraft]=useState(emptyActor),[base,setBase]=useState(null),[scope,setScope]=useState(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[pending,setPending]=useState(null);
   const lock=useRef(false),lastPosition=useRef(position);
@@ -34,10 +36,12 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
   const stale=base&&latest?.revision!==base.revision;
   const activeScope=!scope||scope===encounterId;
   const memberIndex=roster.findIndex(r=>r.user_id===draft.ownerId&&r.character_id===draft.sheetId);
+  const isDmSheet=draft.sourceRef?.startsWith('sheet:');
+  const dmSheetHp=isDmSheet?characters.find(character=>'sheet:'+character.id===draft.sourceRef)?.hp:null;
   const parents=actorParents(actors,base?.id,scope);
   const controllers=new Map([[api.userId,'Dungeon Master']]);
   for(const member of roster){
-    if(!controllers.has(member.user_id))controllers.set(member.user_id,member.sheet.name+'’s player');
+    if(!controllers.has(member.user_id))controllers.set(member.user_id,member.sheet.name+"'s player");
   }
   const canSave=activeScope&&!stale&&validActor(draft)&&(!draft.sheetId||memberIndex>=0)&&
     (!draft.controllerId||controllers.has(draft.controllerId))&&(!draft.parentId||parents.some(p=>p.id===draft.parentId));
@@ -53,13 +57,13 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
   }
   function select(actor,copy){
     setError('');setScope(actor.encounterId||null);setBase(copy?null:actor);
-    const values=actorValues(actor);
+    const values=sourcedActorValues(actor);
     setDraft(copy?{...values,name:values.name.slice(0,93)+' (copy)',dismissed:false}:values);
   }
   function link(index){
     const member=index===''?null:roster[Number(index)];
     if(!member){setDraft({...draft,ownerId:null,sheetId:null});return;}
-    setDraft({...draft,ownerId:member.user_id,sheetId:member.character_id,
+    setDraft({...draft,ownerId:member.user_id,sheetId:member.character_id,sourceRef:null,
       hp:null,maxHp:null,name:draft.name||member.sheet.name,kind:!base&&!draft.name&&draft.kind==='npc'?'pc':draft.kind});
   }
   async function write(command){
@@ -94,13 +98,16 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
   function save(previous,next,targetScope,fromForm=false){
     if(pending||lock.current)return;
     void write({id:previous?.id||crypto.randomUUID(),revision:previous?.revision??-1,scope:targetScope||null,
-      commandId:crypto.randomUUID(),value:actorValues(next),fromForm});
+      commandId:crypto.randomUUID(),value:sourcedActorValues(next),fromForm});
   }
   const locked=!!pending||busy;
   return <section aria-label="Map actors">
     <form onSubmit={e=>{e.preventDefault();if(canSave)save(base,draft,scope,true);}}>
       <fieldset disabled={locked}><legend>{base?'Edit actor':'Place actor'}</legend>
         <p>Click the floor to place the token, or enter its coordinates in feet.</p>
+        <MapActorSource sourceRef={draft.sourceRef} characters={characters}
+          onPick={option=>setDraft(current=>applyActorSource(current,option))}
+          onDetach={()=>setDraft(current=>({...current,sourceRef:null}))}/>
         <div className="l-toolbar">
           <label className={field}>Actor scope<select aria-label="Actor scope" disabled={!!base} value={!scope?'permanent':activeScope?'encounter':'ended'}
             onChange={e=>setScope(e.target.value==='encounter'?encounterId:null)}>
@@ -130,7 +137,9 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
             {draft.parentId&&!parents.some(p=>p.id===draft.parentId)&&<option value={draft.parentId} disabled>Unavailable parent</option>}
           </select></label>
         </div>
-        {draft.ownerId&&draft.sheetId?<SheetHP key={JSON.stringify([draft.ownerId,draft.sheetId])} api={api} campaignId={campaignId} ownerId={draft.ownerId} sheetId={draft.sheetId}/>:
+        {isDmSheet?<output aria-label="Saved DM sheet HP">{dmSheetHp?.current!=null&&dmSheetHp.max!=null?
+          `Sheet HP ${dmSheetHp.current} / ${dmSheetHp.max}`:'Sheet HP unavailable.'}</output>:
+          draft.ownerId&&draft.sheetId?<SheetHP key={JSON.stringify([draft.ownerId,draft.sheetId])} api={api} campaignId={campaignId} ownerId={draft.ownerId} sheetId={draft.sheetId}/>:
           <div className="l-toolbar">{[['hp','Current actor HP',0],['maxHp','Maximum actor HP',1]].map(([key,label,min])=><label key={key} className={field}>
             {label}<input type="number" min={min} max={99999} step={1} value={draft[key]??''}
               onChange={e=>setDraft({...draft,[key]:asNumber(e.target.value)})}/>
@@ -143,7 +152,7 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
     </form>
     <ul aria-label="Actors on floor">{actors.map(a=><li key={a.id}>
       <strong>{a.name}</strong> · {actorKinds[a.kind]} · {a.encounterId?'Active encounter':'Permanent'} · ({a.x}, {a.y})
-      {a.dismissed?' · Dismissed':''}{a.ownerId?' · Linked sheet':a.hp!=null?` · HP ${a.hp} / ${a.maxHp}`:''}{' '}
+      {a.dismissed?' · Dismissed':''}{a.sourceRef?.startsWith('sheet:')?' · Saved DM sheet':a.ownerId?' · Linked sheet':a.hp!=null?` · HP ${a.hp} / ${a.maxHp}`:''}{' '}
       <button className={button} type="button" disabled={locked} aria-label={'Edit '+a.name} onClick={()=>select(a,false)}>Edit</button>{' '}
       <button className={button} type="button" disabled={locked} aria-label={'Duplicate '+a.name} onClick={()=>select(a,true)}>Duplicate</button>{' '}
       <button className={button} type="button" disabled={locked} aria-label={(a.dismissed?'Restore ':'Dismiss ')+a.name}

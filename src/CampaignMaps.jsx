@@ -4,6 +4,7 @@ import MapImageEditor from './MapImageEditor';
 import FloorFeatures,{drawFloorFeatures} from './FloorFeatures';
 import ManageCampaignMap from './ManageCampaignMap';
 import PublishFloor from './PublishFloor';
+import ShareMapGeometry from './ShareMapGeometry';
 import ShapeControls from './ShapeControls';
 import EditMapSketch from './EditMapSketch';
 import MapActors,{drawMapActors} from './MapActors';
@@ -142,7 +143,7 @@ function readView(key){
   }catch{return defaultView;}
 }
 const noActors=[];
-function FloorEditor({api,campaignId,id,floors,view,updateView,encounterId,roster}){
+function FloorEditor({api,campaignId,id,floors,view,updateView,encounterId,roster,characters}){
   const otherFloors=floors.filter(f=>f.id!==id);
   const [passages,setPassages]=useState([]);
   const [passage,setPassage]=useState(()=>({kind:'stairs',toFloor:otherFloors[0]?.id||'',fromX:0,fromY:0,toX:0,toY:0}));
@@ -156,6 +157,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView,encounterId,roste
   const [corridorWidth,setCorridorWidth]=useState(10);
   const [editPreview,setEditPreview]=useState(null);
   const [floorImage,setFloorImage]=useState(null);
+  const [shareGeometry,setShareGeometry]=useState(false);
   const [features,setFeatures]=useState([]),[featurePosition,setFeaturePosition]=useState(null);
   const [actorPosition,setActorPosition]=useState(null),[actorSnapshot,setActorSnapshot]=useState(null);
   const actorRead=useRef(0);
@@ -344,7 +346,10 @@ function FloorEditor({api,campaignId,id,floors,view,updateView,encounterId,roste
     <label>Grid shape <select aria-label="Grid shape" value={view.gridType} onChange={e=>updateView({gridType:e.target.value})}>
       <option value="square">Square</option><option value="hex">Hex</option></select></label>
     <button type="button" className="l-button" disabled={busy||refreshing} onClick={()=>{if(editing)resetRoom();setRefreshing(true);setRetry(n=>n+1);}}>Refresh floor</button></div>
-    {rooms!==null&&<><details><summary>Map layers</summary><fieldset><legend>Show on map</legend>
+    {rooms!==null&&<><details onToggle={event=>setShareGeometry(event.currentTarget.open)}><summary>Share floor geometry</summary>
+      {shareGeometry&&<ShareMapGeometry api={api} campaignId={campaignId}
+        floorId={id} rooms={rooms} sketches={sketches} features={features}/>}</details>
+      <details><summary>Map layers</summary><fieldset><legend>Show on map</legend>
       <div className="l-toolbar">{Object.entries(layerNames).map(([key,label])=><label key={key}>
         <input type="checkbox" checked={!view.hiddenLayers.includes(key)}
           onChange={e=>updateView({hiddenLayers:e.target.checked?view.hiddenLayers.filter(k=>k!==key):[...view.hiddenLayers,key]})}/> {label}
@@ -377,7 +382,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView,encounterId,roste
       {tool==='actors'&&actorView?.error&&<p role="alert">{actorView.error} <button type="button" className="l-button"
         onClick={()=>void refreshActors().catch(()=>{})}>Reload actors</button></p>}
       {actorView?.rows&&<div hidden={tool!=='actors'}><MapActors key={encounterId||'exploration'} api={api} campaignId={campaignId} floorId={id}
-        roster={roster} encounterId={encounterId} actors={actors} position={actorPosition} onSaved={refreshActors}/></div>}
+        roster={roster} characters={characters} encounterId={encounterId} actors={actors} position={actorPosition} onSaved={refreshActors}/></div>}
       {tool==='actors'?(!actorView&&<p role="status">Loading actors.</p>)
         :tool==='editDrawing'?<EditMapSketch api={api} campaignId={campaignId} floorId={id} sketches={sketches}
           onPreview={setEditPreview} busy={busy||refreshing} onSaved={async()=>{
@@ -449,7 +454,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView,encounterId,roste
         <button type="button" className="l-button" disabled={busy||refreshing} aria-label={'Erase room at '+r.x+', '+r.y} onClick={()=>change('erase',r,{revision:r.revision})}>Erase</button></li>)}</ul>}</>}
     {error&&<p role="alert">{error}</p>}</section>;
 }
-function Maps({api,campaignId,close,roster}){
+function Maps({api,campaignId,close,roster,characters}){
   const {encounter,error:encounterError,refresh:refreshEncounter}=useEncounter(api,campaignId);
   const preferenceKey='ledger:dm-map-view:'+api.userId+':'+campaignId;
   const [view,setView]=useState(()=>readView(preferenceKey)),[maps,setMaps]=useState(null);
@@ -497,10 +502,10 @@ function Maps({api,campaignId,close,roster}){
       {floor&&<PublishFloor key={floor.id} api={api} campaignId={campaignId} floorId={floor.id}/>}
       {encounterError&&<p role="alert">{encounterError} <button type="button" className="l-button" onClick={refreshEncounter}>Retry encounter</button></p>}
       {floor&&<FloorEditor key={floor.id} api={api} campaignId={campaignId} id={floor.id} floors={scene.floors} view={view} updateView={updateView}
-        roster={roster} encounterId={encounter===undefined?undefined:encounter?.id||null}/>}</>}
+        roster={roster} characters={characters} encounterId={encounter===undefined?undefined:encounter?.id||null}/>}</>}
     {error&&<p role="alert">{error} <button type="button" className="l-button" onClick={()=>setRetry(n=>n+1)}>Reload maps</button></p>}</Dialog>;
 }
-export default function CampaignMaps({api,campaignId,roster}){
+export default function CampaignMaps({api,campaignId,roster,characters}){
   const [open,setOpen]=useState(false);
-  return <><button className="l-button" onClick={()=>setOpen(true)}>DM maps</button>{open&&<Maps key={api.userId+':'+campaignId} api={api} campaignId={campaignId} roster={roster} close={()=>setOpen(false)}/>}</>;
+  return <><button className="l-button" onClick={()=>setOpen(true)}>DM maps</button>{open&&<Maps key={api.userId+':'+campaignId} api={api} campaignId={campaignId} roster={roster} characters={characters} close={()=>setOpen(false)}/>}</>;
 }

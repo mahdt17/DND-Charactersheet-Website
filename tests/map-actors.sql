@@ -83,6 +83,15 @@ begin
   for i in 1..256 loop
     perform public.ledger_set_map_actor(campaign,upper_id,null,gen_random_uuid(),-1,gen_random_uuid(),monster);
   end loop;
+  insert into public.characters(user_id,id,name) values(dm,'local-warden','Warden');
+  perform public.ledger_set_map_actor(campaign,scene,null,gen_random_uuid(),-1,gen_random_uuid(),
+    '{"kind":"npc","name":"Warden","x":20,"y":10,"sourceRef":"sheet:local-warden"}');
+  begin perform public.ledger_set_map_actor(campaign,scene,null,gen_random_uuid(),-1,gen_random_uuid(),
+    '{"kind":"npc","name":"Foreign","x":20,"y":10,"sourceRef":"sheet:hero"}');raise exception 'Linked foreign DM sheet';
+  exception when raise_exception then if sqlerrm<>'DM source sheet unavailable.' then raise; end if; end;
+  perform public.ledger_set_map_actor(campaign,scene,null,gen_random_uuid(),-1,gen_random_uuid(),monster||'{"sourceRef":"monster:goblin"}');
+  if not public.ledger_map_actors(campaign,scene) @> '[{"sourceRef":"sheet:local-warden"},{"sourceRef":"monster:goblin"}]'::jsonb then
+    raise exception 'Missing actor sources'; end if;
   begin perform public.ledger_set_map_actor(campaign,upper_id,null,gen_random_uuid(),-1,gen_random_uuid(),monster);raise exception 'Exceeded floor actor cap';
   exception when raise_exception then if sqlerrm<>'Floor actor limit reached.' then raise; end if; end;
   perform public.ledger_set_map_actor(campaign,scene,null,gen_random_uuid(),-1,gen_random_uuid(),monster);

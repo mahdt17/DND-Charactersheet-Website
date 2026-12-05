@@ -7,9 +7,15 @@ on:
       - 'src/FloorFeatures.jsx'
       - 'src/MapActors.jsx'
       - 'src/PlayerMap.jsx'
+      - 'src/playerMap.css'
+      - 'src/MapActorSource.jsx'
+      - 'src/lib/mapActorSource.mjs'
       - 'src/lib/playerMap.mjs'
       - 'tests/player-map.mjs'
       - 'src/PublishFloor.jsx'
+      - 'src/ShareMapGeometry.jsx'
+      - 'supabase/player_map_geometry.sql'
+      - 'tests/player-map-geometry.sql'
       - 'tests/browser-player-map.mjs'
       - 'supabase/player_maps.sql'
       - 'tests/player-maps.sql'
@@ -80,6 +86,16 @@ jobs:
       - name: Start isolated campaign backend
         run: |
           supabase init
+          python3 - <<'PY'
+          import pathlib, re, socket
+          config = pathlib.Path('supabase/config.toml')
+          with socket.socket() as available:
+              available.bind(('127.0.0.1', 0))
+              port = available.getsockname()[1]
+          contents, count = re.subn(r'(?m)^port = 54322$', f'port = {port}', config.read_text())
+          assert count == 1, 'Expected the generated local database port'
+          config.write_text(contents)
+          PY
           supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor > /dev/null
       - name: Check access policies and play two accounts
         env:
@@ -97,10 +113,12 @@ jobs:
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/edit_map_sketches.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/map_actors.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/player_maps.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/player_map_geometry.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/campaign-maps.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/manage-campaign-maps.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/map-actors.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/player-maps.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/player-map-geometry.sql
           node tests/map-projection-budget.mjs
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/live-turn-clock.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/shared-campaigns.sql -f tests/live-campaign-play.sql

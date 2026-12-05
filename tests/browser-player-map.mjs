@@ -10,6 +10,74 @@ async function rpc(client,name,params) {
   return data;
 }
 
+async function checkGeometry({maps,view,playerClient,membership,publicId,privateNote,noteId}) {
+  const params={...membership,p_map:publicId};
+  const read=()=>rpc(playerClient,'ledger_player_map_geometry',params);
+  const sourceLabel='Golem cache concealed in the plinth';
+  await field(maps,'Map tool').selectOption('features');
+  const editor=maps.getByRole('region',{name:'Floor feature editor'});
+  await field(editor,'Feature kind').selectOption('object');
+  await field(editor,'Feature name').fill(sourceLabel);
+  for(const [label,value] of [['left',54],['top',42],['width',12],['depth',8]])
+    await field(editor,'Feature '+label+' (ft)').fill(String(value));
+  await button(editor,'Add feature').click();
+  await button(editor,'Edit '+sourceLabel).waitFor();
+  await button(editor,'Edit '+privateNote).waitFor();
+  await maps.getByText('Share floor geometry',{exact:true}).click();
+  const sharing=maps.getByRole('group',{name:'Player geometry'});
+  const choice=field(sharing,'Shape to share');
+  const value=await choice.selectOption({label:'Object at (54, 42)'});
+  const sourceId=value[0].split(':')[1];
+  assert.equal(await choice.locator('option').evaluateAll((options,id)=>options.some(o=>o.value==='feature:'+id),noteId),false);
+  assert.deepEqual(await read(),[]);
+  await button(sharing,'Share shape').click();
+  await button(sharing,'Withdraw shape').waitFor();
+  await view.getByText('Published geometry',{exact:true}).click();
+  const geometry=view.getByRole('list',{name:'Published map geometry'});
+  await geometry.getByRole('listitem').filter({hasText:'12 x 8 ft at (54, 42)'}).waitFor();
+  const shared=await read();
+  assert.equal(shared.length,1);
+  const {id,...shape}=shared[0];
+  assert.ok(id);
+  assert.notEqual(id,sourceId);
+  assert.deepEqual(shape,{kind:'object',x:54,y:42,width:12,depth:8});
+  for(const secret of [sourceId,noteId,sourceLabel,privateNote]){
+    assert(!JSON.stringify(shared).includes(secret));
+    assert(!(await view.innerText()).includes(secret));
+  }
+
+  await button(editor,'Edit '+sourceLabel).click();
+  await field(editor,'Feature left (ft)').fill('73');
+  await button(editor,'Save feature').click();
+  await editor.getByRole('listitem').filter({hasText:sourceLabel}).filter({hasText:'(73, 42)'}).waitFor();
+  assert.deepEqual(await read(),shared,'Editing a private source must preserve the last approved copy');
+  await geometry.getByRole('listitem').filter({hasText:'12 x 8 ft at (54, 42)'}).waitFor();
+  await button(sharing,'Refresh shared shape').click();
+  await geometry.getByRole('listitem').filter({hasText:'12 x 8 ft at (73, 42)'}).waitFor();
+  assert.deepEqual(await read(),[{...shape,id,x:73}]);
+  await button(sharing,'Withdraw shape').click();
+  await button(sharing,'Share shape').waitFor();
+  await geometry.waitFor({state:'hidden'});
+  assert.deepEqual(await read(),[]);
+}
+
+async function checkDock(player,view,publicId,actorName){
+  await field(view,'Player map zoom').selectOption('1.5');
+  await button(view,'Dock beside sheet').click();
+  const dock=player.getByRole('complementary',{name:'Docked player map'});
+  await field(dock,'Player floor map').waitFor();
+  await view.waitFor({state:'hidden'});
+  assert.equal(await field(dock,'Published floor').inputValue(),publicId);
+  assert.equal(await field(dock,'Player map zoom').inputValue(),'1.5');
+  await player.getByRole('tab',{name:'Inventory',exact:true}).click();
+  await dock.getByRole('list',{name:'Visible map actors'}).getByText(actorName,{exact:true}).waitFor();
+  await player.getByRole('tab',{name:'Notes',exact:true}).click();
+  await button(dock,'Return to map dialog').click();
+  await field(view,'Player floor map').waitFor();
+  assert.equal(await field(view,'Player map zoom').inputValue(),'1.5');
+  await dock.waitFor({state:'hidden'});
+}
+
 export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaignId,characterId}) {
   const privateName='Observatory DM preparation',label='Western lookout';
   const privateNote='The trap releases at midnight',privateActor='Hidden mimic';
@@ -36,8 +104,9 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   for(const actor of fixtures)await rpc(dmClient,'ledger_set_map_actor',{
     ...actorCommand,p_actor:randomUUID(),p_command:randomUUID(),p_value:actor,
   });
+  const noteId=randomUUID();
   await rpc(dmClient,'ledger_prepare_map',{
-    p_campaign:campaignId,p_operation:'floor_feature',p_id:randomUUID(),p_parent:floorId,
+    p_campaign:campaignId,p_operation:'floor_feature',p_id:noteId,p_parent:floorId,
     p_value:{kind:'note',label:privateNote,x:72,y:61,width:10,depth:5,visible:true,revision:-1,commandId:randomUUID()},
   });
   const dmFloor=await rpc(dmClient,'ledger_map_floor',{p_campaign:campaignId,p_floor:floorId});
@@ -82,6 +151,9 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   assert.deepEqual(await rpc(playerClient,'ledger_player_maps',wrongSheet),[]);
   assert.equal(await rpc(playerClient,'ledger_player_map',{...wrongSheet,p_map:publicId}),null);
   assert.equal(await rpc(playerClient,'ledger_player_map',{...membership,p_map:floorId}),null);
+  assert.equal(await rpc(playerClient,'ledger_player_map_geometry',{...wrongSheet,p_map:publicId}),null);
+  await checkGeometry({maps,view,playerClient,membership,publicId,privateNote,noteId});
+  await checkDock(player,view,publicId,controlled);
 
   // The already-open player view must drop the projection when the DM withdraws it.
   await button(publish,'Unpublish floor').click();
@@ -91,6 +163,7 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   assert.equal(await view.getByText(owned,{exact:false}).count(),0);
   assert.deepEqual(await rpc(playerClient,'ledger_player_maps',membership),[]);
   assert.equal(await rpc(playerClient,'ledger_player_map',{...membership,p_map:publicId}),null);
+  assert.equal(await rpc(playerClient,'ledger_player_map_geometry',{...membership,p_map:publicId}),null);
   await button(view,'Close dialog').click();
   await button(player,'Campaigns').click();
 

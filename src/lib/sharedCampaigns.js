@@ -113,6 +113,16 @@ export function campaignService(client,userId) {
     playerMap(campaign,sheet,map) {
       return result(client.rpc('ledger_player_map',{p_campaign:campaign,p_sheet:sheet,p_map:map}));
     },
+    playerMapGeometry(campaign,sheet,map) {
+      return result(client.rpc('ledger_player_map_geometry',{p_campaign:campaign,p_sheet:sheet,p_map:map}));
+    },
+    mapGeometryShares(campaign,floor) {
+      return result(client.rpc('ledger_map_geometry_shares',{p_campaign:campaign,p_floor:floor}));
+    },
+    setMapGeometryShare(campaign,floor,sourceKind,source,sourceRevision,previous,command,shared) {
+      return result(client.rpc('ledger_set_map_geometry_share',{p_campaign:campaign,p_floor:floor,p_source_kind:sourceKind,
+        p_source:source,p_source_revision:sourceRevision,p_previous:previous,p_command:command,p_shared:shared}));
+    },
     mapActors(campaign,floor,encounter=null) {
       return result(client.rpc('ledger_map_actors',{p_campaign:campaign,p_floor:floor,p_encounter:encounter}));
     },

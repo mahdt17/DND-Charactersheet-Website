@@ -56,7 +56,7 @@ function Publication({api,campaignId,floorId}){
   return <fieldset><legend>Player map access</legend>
     {record?<>
       <p role="status">{record.published?'Published to campaign players as '+record.label+'.':'This floor is private.'}</p>
-      <p>Publishing shares a grid and each player’s own or controlled actors. Use a floor label players can see.</p>
+      <p>Players see this label, their own or controlled actors, and any geometry you explicitly share.</p>
       <div className="l-toolbar">
         <label className="l-field">Player map label<input value={label} maxLength={100} disabled={busy||!!pending}
           onChange={e=>setDraft({label:e.target.value,revision:draft?.revision??record.revision})}/></label>

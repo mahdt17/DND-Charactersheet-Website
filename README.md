@@ -111,3 +111,7 @@ Apply `supabase/edit_map_sketches.sql` and `supabase/map_actors.sql` after map m
 Use **Actors** to place characters, monsters, mounts and companions. You can assign a controller, link a companion to a parent actor, or duplicate an enemy with independent hit points. A linked character uses HP from its sheet. Encounter-only tokens expire when the encounter ends. Permanent actors stay on the floor. Dismiss a token to hide it and restore it from the actor list.
 
 Apply `supabase/player_maps.sql` after `supabase/map_actors.sql`. In **DM maps**, enter a player-facing floor label and choose **Publish floor**. Players can use **Open map** on a shared character sheet during exploration or combat. The published view shows actors linked to that character or delegated to its player. **Unpublish floor** withdraws access.
+
+Apply `supabase/player_map_geometry.sql` after the player maps migration. Use **Share floor geometry** to give players a copy of an individual room, outline, or terrain, obstacle or object footprint. Later edits to the private shape appear for players when the DM chooses **Refresh shared shape**. **Withdraw shape** removes the copy. Players can dock the map beside their character sheet or open it fullscreen.
+
+In the DM actor editor, **Choose actor source** starts a token from a compendium monster or one of the DM's saved character sheets. Copies of monsters track their own hit points. A token linked to a saved sheet displays HP from that character.
