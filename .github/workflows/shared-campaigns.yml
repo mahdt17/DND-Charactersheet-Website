@@ -10,6 +10,7 @@ on:
       - 'src/playerMap.css'
       - 'src/MapActorSource.jsx'
       - 'src/lib/mapActorSource.mjs'
+      - 'tests/map-actor-source.mjs'
       - 'src/lib/playerMap.mjs'
       - 'tests/player-map.mjs'
       - 'src/PublishFloor.jsx'
@@ -78,7 +79,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: node --test tests/campaign-sync.mjs tests/map-drawing.mjs tests/map-image.mjs tests/map-image-service.mjs tests/map-grid.mjs tests/map-shapes.mjs tests/floor-features.mjs tests/map-actors.mjs tests/player-map.mjs
+      - run: node --test tests/campaign-sync.mjs tests/map-drawing.mjs tests/map-image.mjs tests/map-image-service.mjs tests/map-grid.mjs tests/map-shapes.mjs tests/floor-features.mjs tests/map-actors.mjs tests/map-actor-source.mjs tests/player-map.mjs
       - run: npm ci
       - uses: supabase/setup-cli@v1
         with:

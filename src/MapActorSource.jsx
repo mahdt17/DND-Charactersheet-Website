@@ -18,11 +18,11 @@ export default function MapActorSource({sourceRef,characters,onPick,onDetach}) {
       {open?'Close actor sources':sourceRef?'Change actor source':'Choose actor source'}
     </button>
     {open&&<div className="l-toolbar">
-      <label className="l-field">Source catalog<select value={catalog} onChange={e=>{setCatalog(e.target.value);setQuery('');}}>
+      <label className="l-field">Source catalog<select aria-label="Source catalog" value={catalog} onChange={e=>{setCatalog(e.target.value);setQuery('');}}>
         <option value="monster">Compendium monsters</option><option value="sheet">My saved characters</option>
       </select></label>
       <label className="l-field">Search actor sources<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-      <label className="l-field">Actor source<select value="" onChange={e=>{
+      <label className="l-field">Actor source<select aria-label="Actor source" value="" onChange={e=>{
         const option=matches.find(entry=>entry.ref===e.target.value);
         if(option){onPick(option);setOpen(false);setQuery('');}
       }}>
