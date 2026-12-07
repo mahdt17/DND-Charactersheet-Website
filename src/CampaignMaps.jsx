@@ -382,6 +382,7 @@ function FloorEditor({api,campaignId,id,floors,view,updateView,encounterId,roste
       {tool==='actors'&&actorView?.error&&<p role="alert">{actorView.error} <button type="button" className="l-button"
         onClick={()=>void refreshActors().catch(()=>{})}>Reload actors</button></p>}
       {actorView?.rows&&<div hidden={tool!=='actors'}><MapActors key={encounterId||'exploration'} api={api} campaignId={campaignId} floorId={id}
+        passages={passages} floors={floors} onArrive={floorId=>updateView({floorId})}
         roster={roster} characters={characters} encounterId={encounterId} actors={actors} position={actorPosition} onSaved={refreshActors}/></div>}
       {tool==='actors'?(!actorView&&<p role="status">Loading actors.</p>)
         :tool==='editDrawing'?<EditMapSketch api={api} campaignId={campaignId} floorId={id} sketches={sketches}

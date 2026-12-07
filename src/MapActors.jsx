@@ -28,7 +28,7 @@ function SheetHP({api,campaignId,ownerId,sheetId}){
   </div>;
 }
 
-export default function MapActors({api,campaignId,floorId,position,actors=[],roster=[],characters=[],encounterId,onSaved}){
+export default function MapActors({api,campaignId,floorId,position,actors=[],roster=[],characters=[],encounterId,onSaved,passages,floors,onArrive}){
   const [draft,setDraft]=useState(emptyActor),[base,setBase]=useState(null),[scope,setScope]=useState(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[pending,setPending]=useState(null);
   const lock=useRef(false),lastPosition=useRef(position);
@@ -44,7 +44,7 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
     if(!controllers.has(member.user_id))controllers.set(member.user_id,member.sheet.name+"'s player");
   }
   const canSave=activeScope&&!stale&&validActor(draft)&&(!draft.sheetId||memberIndex>=0)&&
-    (!draft.controllerId||controllers.has(draft.controllerId))&&(!draft.parentId||parents.some(p=>p.id===draft.parentId));
+    (!draft.controllerId||controllers.has(draft.controllerId))&&(!draft.parentId||base?.parentId===draft.parentId||parents.some(p=>p.id===draft.parentId));
 
   useEffect(()=>{
     if(lastPosition.current===position)return;
@@ -71,6 +71,16 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
     lock.current=true;setBusy(true);setError('');setPending(command);
     let accepted=command.accepted,failure='';
     try{
+      if(command.passage){
+        try{
+          const destination=await api.traversePassage(campaignId,floorId,command.id,command.passage,command.revision,command.commandId);
+          setPending(null);onArrive(destination);
+        }catch(e){
+          setPending({...command,canCancel:true});setError(e.message||'Could not confirm passage travel.');
+          await onSaved().catch(()=>{});
+        }
+        return;
+      }
       if(!accepted){
         try{
           await api.saveMapActor(campaignId,floorId,command.scope,command.id,command.revision,command.commandId,command.value);
@@ -134,7 +144,7 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
           </select></label>
           <label className={field}>Parent actor<select aria-label="Parent actor" value={draft.parentId||''} onChange={e=>setDraft({...draft,parentId:e.target.value||null})}>
             <option value="">None</option>{parents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
-            {draft.parentId&&!parents.some(p=>p.id===draft.parentId)&&<option value={draft.parentId} disabled>Unavailable parent</option>}
+            {draft.parentId&&!parents.some(p=>p.id===draft.parentId)&&<option value={draft.parentId} disabled>Linked parent outside this view</option>}
           </select></label>
         </div>
         {isDmSheet?<output aria-label="Saved DM sheet HP">{dmSheetHp?.current!=null&&dmSheetHp.max!=null?
@@ -150,6 +160,20 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
           <button type="button" className={button} onClick={reset}>Clear actor form</button></div>
       </fieldset>
     </form>
+    {base&&!base.dismissed&&passages.length>0&&<fieldset disabled={locked||stale||!activeScope}><legend>Passage travel</legend>
+      <p>Save the token at the entrance coordinates to use a passage. Linked creatures travel separately.</p>
+      {passages.map(p=>{
+        const forward=p.fromFloor===floorId;
+        if(!forward&&p.kind==='pit')return null;
+        const target=floors.find(f=>f.id===(forward?p.toFloor:p.fromFloor));
+        if(!target)return null;
+        const x=forward?p.fromX:p.toX,y=forward?p.fromY:p.toY;
+        const ready=base.x===x&&base.y===y&&JSON.stringify(draft)===JSON.stringify(sourcedActorValues(base));
+        return <button key={p.id} className={button} type="button" disabled={!ready} onClick={()=>write({
+          passage:p.id,id:base.id,revision:base.revision,commandId:crypto.randomUUID()
+        })}>Take {p.kind} at ({x}, {y}) to {target.name} ({target.elevation} ft)</button>;
+      })}
+    </fieldset>}
     <ul aria-label="Actors on floor">{actors.map(a=><li key={a.id}>
       <strong>{a.name}</strong> · {actorKinds[a.kind]} · {a.encounterId?'Active encounter':'Permanent'} · ({a.x}, {a.y})
       {a.dismissed?' · Dismissed':''}{a.sourceRef?.startsWith('sheet:')?' · Saved DM sheet':a.ownerId?' · Linked sheet':a.hp!=null?` · HP ${a.hp} / ${a.maxHp}`:''}{' '}
@@ -160,7 +184,7 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
     </li>)}</ul>
     {error&&<p role="alert">{error}</p>}
     {pending&&!busy&&<div className="l-toolbar">
-      <button className={button} type="button" onClick={()=>write(pending)}>{pending.accepted?'Reload actors':'Retry actor change'}</button>
+      <button className={button} type="button" onClick={()=>write(pending)}>{pending.passage?'Retry passage travel':pending.accepted?'Reload actors':'Retry actor change'}</button>
       {pending.canCancel&&<button className={button} type="button" onClick={()=>{setPending(null);setError('');}}>Cancel retry</button>}
     </div>}
   </section>;

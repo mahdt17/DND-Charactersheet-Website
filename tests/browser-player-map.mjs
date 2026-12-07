@@ -95,6 +95,14 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   await button(maps,'Create map').click();
   await map.locator('option:checked').filter({hasText:privateName}).waitFor({state:'attached'});
   const floorId=await floor.inputValue();
+  await field(maps,'Floor name').fill('Hidden gallery');
+  await field(maps,'Elevation (ft)').fill('-15');
+  await button(maps,'Add floor').click();
+  await floor.locator('option:checked').filter({hasText:'Hidden gallery'}).waitFor({state:'attached'});
+  const gallery=await floor.inputValue();
+  await rpc(dmClient,'ledger_prepare_map',{p_campaign:campaignId,p_operation:'passage',p_parent:floorId,p_id:randomUUID(),
+    p_value:{kind:'stairs',toFloor:gallery,fromX:26,fromY:33,toX:5,toY:10}});
+  await floor.selectOption(floorId);
   const actorCommand={p_campaign:campaignId,p_floor:floorId,p_encounter:null,p_revision:-1};
   const fixtures=[
     {name:owned,kind:'pc',x:12,y:21,ownerId:user.id,sheetId:characterId},
@@ -172,6 +180,19 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   assert.equal(await field(detached,'Published floor').inputValue(),publicId);
   assert.equal(await field(detached,'Player map zoom').inputValue(),'1.5');
   await button(player,'Focus map window').waitFor();
+  // Move the familiar from a published floor to a private floor and back with the DM tools.
+  await field(maps,'Map tool').selectOption('actors');
+  await button(maps,'Edit '+controlled).click();
+  await button(maps,'Take stairs at (26, 33) to Hidden gallery (-15 ft)').click();
+  await floor.locator('option:checked').filter({hasText:'Hidden gallery'}).waitFor({state:'attached'});
+  await button(detached,controlled).waitFor({state:'hidden'});
+  await button(detached,owned).waitFor();
+  assert(!(await detached.innerText()).includes('Hidden gallery'));
+  await field(maps,'Map tool').selectOption('actors');
+  await button(maps,'Edit '+controlled).click();
+  assert.equal(await field(maps,'Current actor HP').inputValue(),'4');
+  await maps.getByRole('button',{name:/Take stairs at \(5, 10\)/}).click();
+  await button(detached,controlled).waitFor();
   // Revoked content must disappear in the second window while the player uses the sheet.
   await button(publish,'Unpublish floor').click();
   await button(publish,'Publish floor').waitFor();

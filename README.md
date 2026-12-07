@@ -116,4 +116,6 @@ Apply `supabase/player_map_geometry.sql` after the player maps migration. Use **
 
 Players can select a token on the map or in the actor list, change the grid and zoom, and dock the map beside the sheet, enter fullscreen, or open a separate window. The separate window stays linked to the open sheet and keeps the same floor, selected token, grid and zoom. Closing that window returns the map to the sheet.
 
+To move a token between floors, the DM saves it at a passage entrance, opens **Edit** for that actor, and chooses the destination under **Passage travel**. Stairs and ladders work both ways. Pits lead down. The token arrives at the mapped exit with its HP, controller and relationships intact. Linked creatures can travel separately. Players see the change on published floors they can access.
+
 In the DM actor editor, **Choose actor source** starts a token from a compendium monster or one of the DM's saved character sheets. Copies of monsters track their own hit points. A token linked to a saved sheet displays HP from that character.

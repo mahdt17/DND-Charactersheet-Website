@@ -130,6 +130,10 @@ export function campaignService(client,userId) {
       return result(client.rpc('ledger_set_map_actor',{p_campaign:campaign,p_floor:floor,p_encounter:encounter,
         p_actor:id,p_revision:revision,p_command:commandId,p_value:value}));
     },
+    traversePassage(campaign,floor,actor,passage,revision,command) {
+      return result(client.rpc('ledger_traverse_map_passage',{p_campaign:campaign,p_floor:floor,
+        p_actor:actor,p_passage:passage,p_revision:revision,p_command:command}));
+    },
     manageMap(campaign,operation,scene,floor,revision,value={}) {
       return result(client.rpc('ledger_manage_map',{p_campaign:campaign,p_operation:operation,p_scene:scene,
         p_floor:floor,p_revision:revision,p_value:value}));

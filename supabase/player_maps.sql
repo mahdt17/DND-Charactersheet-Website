@@ -105,14 +105,19 @@ language sql stable set search_path='' as $$
 $$;
 create function ledger_private.notify_player_actor() returns trigger
 language plpgsql security definer set search_path='' as $$
-declare campaign uuid; before_signature jsonb; after_signature jsonb;
+declare campaign uuid; before_signature jsonb; after_signature jsonb; old_campaign uuid;
 begin
-  select p.campaign_id into campaign from ledger_private.map_publications p
-    where p.floor_id=(case when tg_op='DELETE' then old.floor_id else new.floor_id end) and p.published;
-  if not found then return null; end if;
-  if tg_op<>'INSERT' then before_signature:=ledger_private.actor_player_signature(old::ledger_private.map_actors,campaign); end if;
-  if tg_op<>'DELETE' then after_signature:=ledger_private.actor_player_signature(new::ledger_private.map_actors,campaign); end if;
-  if before_signature is distinct from after_signature then
+  if tg_op<>'INSERT' then
+    select p.campaign_id into old_campaign from ledger_private.map_publications p where p.floor_id=old.floor_id and p.published;
+    if found then before_signature:=ledger_private.actor_player_signature(old::ledger_private.map_actors,old_campaign); end if;
+  end if;
+  if tg_op<>'DELETE' then
+    select p.campaign_id into campaign from ledger_private.map_publications p where p.floor_id=new.floor_id and p.published;
+    if found then after_signature:=ledger_private.actor_player_signature(new::ledger_private.map_actors,campaign); end if;
+  end if;
+  campaign:=coalesce(campaign,old_campaign);
+  if before_signature is distinct from after_signature or
+    (tg_op='UPDATE' and before_signature is not null and old.floor_id<>new.floor_id) then
     update public.ledger_campaigns set revision=revision+1 where id=campaign;
   end if;
   return null;

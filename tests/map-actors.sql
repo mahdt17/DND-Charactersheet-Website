@@ -100,4 +100,54 @@ reset role;
 do $$ begin
   if exists(select from ledger_private.map_actors where encounter_id is not null and name='Wolf') then raise exception 'Expired actors retained'; end if;
 end $$;
+set local role authenticated;
+do $$
+declare
+  dm uuid:='19a20000-0000-4000-8000-000000000001'; player uuid:='19a20000-0000-4000-8000-000000000002';
+  camp uuid; upper_floor uuid:=gen_random_uuid(); lower_floor uuid:=gen_random_uuid();
+  pit uuid:=gen_random_uuid(); ladder uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid(); parent uuid:=gen_random_uuid();
+  cmd uuid:=gen_random_uuid(); rev bigint; edit jsonb:='{"name":"Owl","kind":"familiar","x":10,"y":20,"hp":3,"maxHp":5}';
+  endpoints jsonb:=jsonb_build_object('fromX',10,'fromY',20,'toFloor',lower_floor,'toX',10,'toY',20);
+begin
+  if has_function_privilege('anon','public.ledger_traverse_map_passage(uuid,uuid,uuid,uuid,integer,uuid)','EXECUTE') then
+    raise exception 'Anonymous travel grant'; end if;
+  perform set_config('request.jwt.claim.sub',dm::text,true);
+  insert into public.ledger_campaigns(name) values('Passage travel') returning id into camp;
+  perform public.ledger_prepare_map(camp,'scene',upper_floor,null,'{"name":"Archive"}');
+  perform public.ledger_prepare_map(camp,'floor',lower_floor,upper_floor,'{"name":"Lower","elevation":-10}');
+  perform public.ledger_prepare_map(camp,'passage',pit,upper_floor,endpoints||'{"kind":"pit"}');
+  perform public.ledger_prepare_map(camp,'passage',ladder,upper_floor,endpoints||'{"kind":"ladder"}');
+  perform set_config('request.jwt.claim.sub',player::text,true);
+  insert into public.ledger_campaign_sheets(character_id,campaign_id) values('hero',camp);
+  begin perform public.ledger_traverse_map_passage(camp,upper_floor,actor,pit,0,cmd);raise exception 'Player accepted';
+  exception when raise_exception then if sqlerrm<>'Passage travel unavailable.' then raise; end if; end;
+  perform set_config('request.jwt.claim.sub',dm::text,true);
+  perform public.ledger_set_map_actor(camp,upper_floor,null,parent,-1,gen_random_uuid(),edit||'{"name":"Rider"}');
+  edit:=edit||jsonb_build_object('controllerId',player,'parentId',parent);
+  perform public.ledger_set_map_actor(camp,upper_floor,null,actor,-1,gen_random_uuid(),edit||'{"x":9}');
+  begin perform public.ledger_traverse_map_passage(camp,upper_floor,actor,pit,0,cmd);raise exception 'Travel away from entrance';
+  exception when raise_exception then if sqlerrm<>'Place the actor at the passage entrance first.' then raise; end if; end;
+  perform public.ledger_set_map_actor(camp,upper_floor,null,actor,0,gen_random_uuid(),edit);
+  perform public.ledger_set_map_publication(camp,upper_floor,0,gen_random_uuid(),true,'Entry');
+  select revision into rev from public.ledger_campaigns where id=camp;
+  if public.ledger_traverse_map_passage(camp,upper_floor,actor,pit,1,cmd)<>lower_floor then raise exception 'Wrong exit'; end if;
+  perform public.ledger_traverse_map_passage(camp,upper_floor,actor,pit,1,cmd);
+  if (select revision from public.ledger_campaigns where id=camp)<>rev+1 then raise exception 'Departure or replay revision'; end if;
+  if not public.ledger_map_actors(camp,lower_floor) @> jsonb_build_array(jsonb_build_object('id',actor,'parentId',parent,'hp',3,'revision',2)) then raise exception 'Travel lost actor state'; end if;
+  begin perform public.ledger_traverse_map_passage(camp,lower_floor,actor,pit,2,gen_random_uuid());raise exception 'Uphill pit';
+  exception when raise_exception then if sqlerrm<>'This passage is unavailable in that direction.' then raise; end if; end;
+  begin perform public.ledger_traverse_map_passage(camp,lower_floor,actor,ladder,1,gen_random_uuid());raise exception 'Stale travel';
+  exception when raise_exception then if sqlerrm<>'Actor changed. Refresh the floor.' then raise; end if; end;
+  perform public.ledger_set_map_actor(camp,lower_floor,null,actor,2,gen_random_uuid(),edit||'{"hp":2}');
+  perform public.ledger_set_map_publication(camp,lower_floor,0,gen_random_uuid(),true,'Vault');
+  select revision into rev from public.ledger_campaigns where id=camp;
+  perform public.ledger_traverse_map_passage(camp,lower_floor,actor,ladder,3,gen_random_uuid());
+  if (select revision from public.ledger_campaigns where id=camp)<>rev+1 then raise exception 'Same-coordinate published move missed'; end if;
+  perform public.ledger_traverse_map_passage(camp,upper_floor,parent,ladder,0,gen_random_uuid());
+  select (f->>'revision')::bigint into rev from jsonb_array_elements(public.ledger_map_catalog(camp)#>'{0,floors}') f
+    where f->>'id'=lower_floor::text;
+  perform public.ledger_manage_map(camp,'delete_floor',upper_floor,lower_floor,rev,'{"confirm":true}');
+  if not public.ledger_map_actors(camp,upper_floor) @> jsonb_build_array(jsonb_build_object('id',actor,'revision',5,'parentId',null,'hp',2))
+    then raise exception 'Deleting the other floor lost or stranded the surviving child'; end if;
+end $$;
 rollback;

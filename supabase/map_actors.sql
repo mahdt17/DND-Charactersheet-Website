@@ -10,7 +10,7 @@ create table ledger_private.map_actors (
   dismissed boolean not null default false,
   hp integer, max_hp integer, source_ref text,
   owner_id uuid, sheet_id text, controller_id uuid,
-  parent_id uuid references ledger_private.map_actors(id),
+  parent_id uuid references ledger_private.map_actors(id) on delete set null,
   revision integer not null default 0,
   create_command uuid not null, create_value jsonb not null,
   last_command uuid not null, last_value jsonb not null,
@@ -28,6 +28,19 @@ alter table ledger_private.map_actors enable row level security;
 revoke all on ledger_private.map_actors from public,anon,authenticated;
 create trigger touch_actor_floor after insert or update or delete on ledger_private.map_actors
   for each row execute function ledger_private.touch_content_floor();
+
+-- When deleting a floor, a surviving child on another floor loses its parent link.
+create function ledger_private.detach_map_actor_parent() returns trigger
+language plpgsql set search_path='' as $$
+begin
+  new.revision:=old.revision+1;
+  new.last_command:=gen_random_uuid(); new.last_value:='{}';
+  return new;
+end $$;
+create trigger detach_map_actor_parent before update of parent_id on ledger_private.map_actors
+  for each row when (old.parent_id is not null and new.parent_id is null and old.revision=new.revision)
+  execute function ledger_private.detach_map_actor_parent();
+revoke all on function ledger_private.detach_map_actor_parent() from public,anon,authenticated;
 
 create function ledger_private.clear_encounter_actors() returns trigger
 language plpgsql security definer set search_path='' as $$
@@ -104,7 +117,7 @@ begin
   if requested_controller is not null and requested_controller<>auth.uid() and not exists(select from public.ledger_campaign_sheets m
     where m.campaign_id=p_campaign and m.user_id=requested_controller) then raise exception 'Controller unavailable.'; end if;
 
-  if requested_parent is not null then
+  if requested_parent is not null and requested_parent is distinct from actor.parent_id then
     if not exists(select from ledger_private.map_actors a where a.id=requested_parent and a.floor_id=p_floor
       and (a.encounter_id is null or a.encounter_id=p_encounter)) then raise exception 'Parent actor unavailable.'; end if;
     if exists(with recursive ancestors as (
@@ -125,3 +138,40 @@ begin
 end $$;
 revoke all on function public.ledger_map_actors(uuid,uuid,uuid),public.ledger_set_map_actor(uuid,uuid,uuid,uuid,integer,uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.ledger_map_actors(uuid,uuid,uuid),public.ledger_set_map_actor(uuid,uuid,uuid,uuid,integer,uuid,jsonb) to authenticated;
+
+create function public.ledger_traverse_map_passage(p_campaign uuid,p_floor uuid,p_actor uuid,
+  p_passage uuid,p_revision integer,p_command uuid) returns uuid
+language plpgsql security definer set search_path='' as $$
+declare
+  actor ledger_private.map_actors%rowtype;
+  route ledger_private.floor_passages%rowtype;
+  dest uuid; entry_x integer; entry_y integer; exit_x integer; exit_y integer;
+  receipt jsonb:=jsonb_build_object('fromFloor',p_floor,'passage',p_passage);
+begin
+  perform 1 from public.ledger_campaigns where id=p_campaign and dm_id=auth.uid() for update;
+  if not found then raise exception 'Passage travel unavailable.'; end if;
+  select a.* into actor from ledger_private.map_actors a
+    join ledger_private.scene_floors f on f.id=a.floor_id join ledger_private.scenes s on s.id=f.scene_id
+    where a.id=p_actor and s.campaign_id=p_campaign;
+  if not found or p_command is null or p_revision is null then raise exception 'Passage travel unavailable.'; end if;
+  if actor.last_command=p_command and actor.last_value=receipt and actor.revision=p_revision+1 then return actor.floor_id; end if;
+  if actor.floor_id is distinct from p_floor or actor.revision<>p_revision or actor.dismissed or
+    p_command in (actor.last_command,actor.create_command) then raise exception 'Actor changed. Refresh the floor.'; end if;
+  select * into route from ledger_private.floor_passages where id=p_passage and not erased
+    and (from_floor=p_floor or (to_floor=p_floor and kind<>'pit'));
+  if not found then raise exception 'This passage is unavailable in that direction.'; end if;
+  if route.from_floor=p_floor then
+    dest:=route.to_floor; entry_x:=route.from_x; entry_y:=route.from_y; exit_x:=route.to_x; exit_y:=route.to_y;
+  else
+    dest:=route.from_floor; entry_x:=route.to_x; entry_y:=route.to_y; exit_x:=route.from_x; exit_y:=route.from_y;
+  end if;
+  if (actor.x_ft,actor.y_ft)<>(entry_x,entry_y) then raise exception 'Place the actor at the passage entrance first.'; end if;
+  if (select count(*) from ledger_private.map_actors where floor_id=dest)>=256 then raise exception 'Floor actor limit reached.'; end if;
+  update ledger_private.map_actors set floor_id=dest,x_ft=exit_x,y_ft=exit_y,revision=revision+1,
+    last_command=p_command,last_value=receipt where id=p_actor;
+  -- The actor trigger has already advanced the destination floor.
+  update ledger_private.scene_floors set revision=revision+1 where id=p_floor;
+  return dest;
+end $$;
+revoke all on function public.ledger_traverse_map_passage(uuid,uuid,uuid,uuid,integer,uuid) from public,anon,authenticated;
+grant execute on function public.ledger_traverse_map_passage(uuid,uuid,uuid,uuid,integer,uuid) to authenticated;
