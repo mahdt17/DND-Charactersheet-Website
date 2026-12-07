@@ -78,6 +78,34 @@ async function checkDock(player,view,publicId,actorName){
   await dock.waitFor({state:'hidden'});
 }
 
+async function checkSight(maps,view,owner,secret){
+  await field(maps,'Map tool').selectOption('actors');
+  async function settings(name){
+    await button(maps,'Edit '+name).click();
+    await maps.getByText('Player sight and visibility',{exact:true}).click();
+    return maps.getByRole('group',{name:'Token visibility'});
+  }
+  const save=async scope=>{
+    await button(scope,'Save sight settings').click();
+    await scope.getByText('Sight settings saved.').waitFor();
+  };
+  let form=await settings(secret);
+  await field(form,'Public token name').fill('Marble sentinel');
+  await field(form,'Light at token').selectOption('dark');
+  await save(form);
+  form=await settings(owner);
+  await field(form,'Sight range (ft)').fill('90');
+  await save(form);
+  assert.equal(await button(view,'Marble sentinel').count(),0);
+  await field(form,'Darkvision range (ft)').fill('90');
+  await save(form);
+  await button(view,'Marble sentinel').waitFor();
+  assert(!(await view.innerText()).includes(secret));
+  await field(form,'Darkvision range (ft)').fill('30');
+  await save(form);
+  await button(view,'Marble sentinel').waitFor({state:'hidden'});
+}
+
 export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaignId,characterId}) {
   const privateName='Observatory DM preparation',label='Western lookout';
   const privateNote='The trap releases at midnight',privateActor='Hidden mimic';
@@ -161,6 +189,7 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   assert.equal(await rpc(playerClient,'ledger_player_map',{...membership,p_map:floorId}),null);
   assert.equal(await rpc(playerClient,'ledger_player_map_geometry',{...wrongSheet,p_map:publicId}),null);
   await checkGeometry({maps,view,playerClient,membership,publicId,privateNote,noteId});
+  await checkSight(maps,view,owned,privateActor);
   await button(list,owned).focus();
   await button(list,owned).press('Space');
   assert.equal(await button(list,owned).getAttribute('aria-pressed'),'true');

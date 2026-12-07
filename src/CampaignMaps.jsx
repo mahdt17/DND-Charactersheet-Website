@@ -357,7 +357,11 @@ function FloorEditor({api,campaignId,id,floors,view,updateView,encounterId,roste
       {['undo','redo'].map(action=><button type="button" key={action} className="l-button"
         disabled={busy||refreshing||!!editing||!history[action].length} onClick={()=>replayRoomEdit(action)}>
         {action==='undo'?'Undo room edit':'Redo room edit'}</button>)}
-      <label className="l-field">Tool<select aria-label="Map tool" disabled={busy} value={tool} onChange={e=>{if(editing)resetRoom();gesture.current=null;setPoints([]);setTool(e.target.value);setCorner(null);setSegment(emptyBarrier);}}>
+      <label className="l-field">Tool<select aria-label="Map tool" disabled={busy} value={tool} onChange={e=>{
+        if(editing)resetRoom();
+        if(e.target.value==='actors'&&encounterId!==undefined)void refreshActors().catch(()=>{});
+        gesture.current=null;setPoints([]);setTool(e.target.value);setCorner(null);setSegment(emptyBarrier);
+      }}>
         <option value="freehand">Freehand</option><option value="polygon">Polygon</option>
         <option value="line">Line</option><option value="rectangle">Rectangle</option><option value="corridor">Corridor</option>
         <option value="editDrawing">Move or resize drawing</option>

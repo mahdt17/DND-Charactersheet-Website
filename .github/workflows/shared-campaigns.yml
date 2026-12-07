@@ -6,6 +6,9 @@ on:
       - 'src/CampaignMaps.jsx'
       - 'src/FloorFeatures.jsx'
       - 'src/MapActors.jsx'
+      - 'src/MapActorSight.jsx'
+      - 'supabase/map_sight.sql'
+      - 'tests/map-sight.sql'
       - 'src/PlayerMap.jsx'
       - 'src/playerMap.css'
       - 'src/MapActorSource.jsx'
@@ -116,11 +119,13 @@ jobs:
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/map_actors.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/player_maps.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/player_map_geometry.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/map_sight.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/campaign-maps.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/manage-campaign-maps.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/map-actors.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/player-maps.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/player-map-geometry.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/map-sight.sql
           node tests/map-projection-budget.mjs
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/live-turn-clock.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/shared-campaigns.sql -f tests/live-campaign-play.sql

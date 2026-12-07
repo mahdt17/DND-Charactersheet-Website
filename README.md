@@ -118,4 +118,6 @@ Players can select a token on the map or in the actor list, change the grid and 
 
 To move a token between floors, the DM saves it at a passage entrance, opens **Edit** for that actor, and chooses the destination under **Passage travel**. Stairs and ladders work both ways. Pits lead down. The token arrives at the mapped exit with its HP, controller and relationships intact. Linked creatures can travel separately. Players see the change on published floors they can access.
 
+Apply `supabase/map_sight.sql` after the player map geometry migration. Under **Edit** → **Player sight and visibility**, give a linked character a scene sight range and a darkvision range in feet. Give another token a public name and set the light at its position to let eligible characters see it. A blank public name keeps it private to its owner and controller. The server checks the active sheet, floor, distance, walls and closed doors before returning the public name and position. This controls token visibility. Shared drawings still go to everyone with access to that floor.
+
 In the DM actor editor, **Choose actor source** starts a token from a compendium monster or one of the DM's saved character sheets. Copies of monsters track their own hit points. A token linked to a saved sheet displays HP from that character.

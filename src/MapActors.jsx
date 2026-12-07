@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {actorKinds,validActor,actorParents} from './lib/mapActors.mjs';
 import MapActorSource from './MapActorSource';
+import MapActorSight from './MapActorSight';
 import {applyActorSource,sourcedActorValues} from './lib/mapActorSource.mjs';
 import {floorWidth,floorDepth} from './lib/mapDrawing.mjs';
 
@@ -160,6 +161,7 @@ export default function MapActors({api,campaignId,floorId,position,actors=[],ros
           <button type="button" className={button} onClick={reset}>Clear actor form</button></div>
       </fieldset>
     </form>
+    {latest&&!locked&&<MapActorSight key={latest.id} api={api} campaignId={campaignId} floorId={floorId} actor={latest}/>}
     {base&&!base.dismissed&&passages.length>0&&<fieldset disabled={locked||stale||!activeScope}><legend>Passage travel</legend>
       <p>Save the token at the entrance coordinates to use a passage. Linked creatures travel separately.</p>
       {passages.map(p=>{

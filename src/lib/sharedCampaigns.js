@@ -134,6 +134,14 @@ export function campaignService(client,userId) {
       return result(client.rpc('ledger_traverse_map_passage',{p_campaign:campaign,p_floor:floor,
         p_actor:actor,p_passage:passage,p_revision:revision,p_command:command}));
     },
+    actorSight(campaign,floor,actor) {
+      return result(client.rpc('ledger_actor_sight',{p_campaign:campaign,p_floor:floor,p_actor:actor}));
+    },
+    saveActorSight(campaign,floor,actor,command,settings) {
+      return result(client.rpc('ledger_set_actor_sight',{p_campaign:campaign,p_floor:floor,p_actor:actor,
+        p_command:command,p_revision:settings.revision,p_name:settings.name,p_light:settings.light,
+        p_sight:settings.sight,p_darkvision:settings.darkvision}));
+    },
     manageMap(campaign,operation,scene,floor,revision,value={}) {
       return result(client.rpc('ledger_manage_map',{p_campaign:campaign,p_operation:operation,p_scene:scene,
         p_floor:floor,p_revision:revision,p_value:value}));
