@@ -79,6 +79,14 @@ async function checkDock(player,view,publicId,actorName){
 }
 
 async function checkSight(maps,view,owner,secret){
+  async function floorLighting(level){
+    const settings=maps.getByRole('region',{name:'Map and floor settings'});
+    await button(settings,'Edit floor').click();
+    await field(settings,'Ambient light').selectOption(level);
+    await button(settings,'Save floor').click();
+    await button(settings,'Edit floor').waitFor();
+  }
+  await floorLighting('dark');
   await field(maps,'Map tool').selectOption('actors');
   async function settings(name){
     await button(maps,'Edit '+name).click();
@@ -91,7 +99,7 @@ async function checkSight(maps,view,owner,secret){
   };
   let form=await settings(secret);
   await field(form,'Public token name').fill('Marble sentinel');
-  await field(form,'Light at token').selectOption('dark');
+  assert.equal(await field(form,'Light at token').inputValue(),'floor');
   await save(form);
   form=await settings(owner);
   await field(form,'Sight range (ft)').fill('90');
@@ -103,6 +111,10 @@ async function checkSight(maps,view,owner,secret){
   assert(!(await view.innerText()).includes(secret));
   await field(form,'Darkvision range (ft)').fill('30');
   await save(form);
+  await button(view,'Marble sentinel').waitFor({state:'hidden'});
+  await floorLighting('dim');
+  await view.getByRole('listitem').filter({hasText:'Marble sentinel'}).filter({hasText:'Dim light'}).waitFor();
+  await floorLighting('dark');
   await button(view,'Marble sentinel').waitFor({state:'hidden'});
 }
 

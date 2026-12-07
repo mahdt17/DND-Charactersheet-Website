@@ -123,6 +123,8 @@ Apply `supabase/map_sight.sql` after the player map geometry migration. Under **
 In the DM actor editor, **Choose actor source** starts a token from a compendium monster or one of the DM's saved character sheets. Copies of monsters track their own hit points. A token linked to a saved sheet displays HP from that character.
 ### Carried lights on the player map
 
-Apply `supabase/map_lighting.sql` after `supabase/map_sight.sql`. In the DM actor editor, open **Carried light source**, enable **Emit light**, and set both radii in feet from the token. A bright radius of 20 and an outer radius of 40 gives 20 feet of bright light followed by 20 feet of dim light. Turn off **Emit light** to put the light out while keeping its radii.
+Apply `supabase/map_lighting.sql` after `supabase/map_sight.sql`. Set the floor’s ambient light under **Edit floor**. New token visibility settings inherit it. Existing token lighting overrides can be switched to **Use floor lighting**.
+
+In the DM actor editor, open **Carried light source**, enable **Emit light**, and set both radii in feet from the token. A bright radius of 20 and an outer radius of 40 gives 20 feet of bright light followed by 20 feet of dim light. Turn off **Emit light** to put the light out while keeping its radii.
 
 The source follows the token, including between floors. A wall or closed door can block the light or the observer’s view. A hidden carrier can illuminate a publicly named token without revealing the carrier. When the carrier is dismissed, its light goes out.

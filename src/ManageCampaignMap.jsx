@@ -34,7 +34,7 @@ function ManagementControls({api, campaignId, scene, floor, onSaved}) {
       setDraft({
         operation, isFloor, deleting: operation.startsWith('delete_'), id: target.id,
         revision: target.revision, originalName: target.name, name: target.name,
-        elevation: String(target.elevation ?? ''), floorCount: currentMap.floors.length,
+        elevation: String(target.elevation ?? ''), ambient: target.ambient ?? 'bright', floorCount: currentMap.floors.length,
       });
     });
   }
@@ -44,7 +44,10 @@ function ManagementControls({api, campaignId, scene, floor, onSaved}) {
     if (!draft) return;
     void run(async () => {
       const value = draft.deleting ? {confirm: true} : {name: draft.name.trim()};
-      if (draft.isFloor && !draft.deleting) value.elevation = Number(draft.elevation);
+      if (draft.isFloor && !draft.deleting) {
+        value.elevation = Number(draft.elevation);
+        value.ambient = draft.ambient;
+      }
       await api.manageMap(campaignId, draft.operation, scene.id, draft.isFloor ? draft.id : null, draft.revision, value);
       setDraft(null);
       await onSaved();
@@ -73,6 +76,10 @@ function ManagementControls({api, campaignId, scene, floor, onSaved}) {
         {draft.isFloor && <label className="l-field">Floor elevation (ft)<input type="number" required
           min="-100000" max="100000" step="1" value={draft.elevation}
           onChange={event => setDraft({...draft, elevation: event.target.value})}/></label>}
+        {draft.isFloor && <label className="l-field">Ambient light<select aria-label="Ambient light" value={draft.ambient}
+          onChange={event=>setDraft({...draft,ambient:event.target.value})}>
+          <option value="bright">Bright light</option><option value="dim">Dim light</option><option value="dark">Ordinary darkness</option>
+        </select></label>}
       </div>}
       <div className="l-toolbar">
         <button type="button" className="l-button" autoFocus={draft.deleting}

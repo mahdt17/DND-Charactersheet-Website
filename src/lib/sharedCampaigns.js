@@ -150,6 +150,8 @@ export function campaignService(client,userId) {
         p_sight:settings.sight,p_darkvision:settings.darkvision}));
     },
     manageMap(campaign,operation,scene,floor,revision,value={}) {
+      if(operation==='edit_floor'&&value.ambient!==undefined)
+        return result(client.rpc('ledger_edit_lit_floor',{p_campaign:campaign,p_scene:scene,p_floor:floor,p_revision:revision,p_value:value}));
       return result(client.rpc('ledger_manage_map',{p_campaign:campaign,p_operation:operation,p_scene:scene,
         p_floor:floor,p_revision:revision,p_value:value}));
     },

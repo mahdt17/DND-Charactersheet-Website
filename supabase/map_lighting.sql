@@ -1,4 +1,33 @@
 -- Apply after map_sight.sql in one transaction.
+alter table ledger_private.scene_floors add column ambient_light text not null default 'bright'
+  check(ambient_light in ('bright','dim','dark'));
+alter table ledger_private.map_actor_sight drop constraint map_actor_sight_light_check;
+alter table ledger_private.map_actor_sight add check(light in ('floor','bright','dim','dark'));
+
+create or replace function public.ledger_map_catalog(p_campaign uuid)
+returns jsonb language sql stable security definer set search_path='' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'revision',s.revision,'floors',(
+    select coalesce(jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'elevation',f.elevation_ft,'revision',f.revision,
+      'ambient',f.ambient_light) order by f.elevation_ft,f.created_at,f.id),'[]') from ledger_private.scene_floors f where f.scene_id=s.id
+  )) order by s.created_at,s.id),'[]')
+  from ledger_private.scenes s join public.ledger_campaigns c on c.id=s.campaign_id
+  where c.id=p_campaign and c.dm_id=auth.uid()
+$$;
+
+create function public.ledger_edit_lit_floor(p_campaign uuid,p_scene uuid,p_floor uuid,p_revision bigint,p_value jsonb)
+returns void language plpgsql security definer set search_path='' as $$
+begin
+  -- Validates the DM, campaign, scene, floor and expected revision and takes the campaign lock.
+  perform public.ledger_manage_map(p_campaign,'edit_floor',p_scene,p_floor,p_revision,p_value);
+  if (p_value->>'ambient') is null or p_value->>'ambient' not in ('bright','dim','dark') then raise exception 'Invalid ambient light.'; end if;
+  update ledger_private.scene_floors set ambient_light=p_value->>'ambient' where id=p_floor and ambient_light<>p_value->>'ambient';
+  if found and exists(select from ledger_private.map_publications where floor_id=p_floor and published) then
+    update public.ledger_campaigns set revision=revision+1 where id=p_campaign;
+  end if;
+end $$;
+revoke all on function public.ledger_edit_lit_floor(uuid,uuid,uuid,bigint,jsonb) from public,anon,authenticated;
+grant execute on function public.ledger_edit_lit_floor(uuid,uuid,uuid,bigint,jsonb) to authenticated;
+
 create table ledger_private.map_lights (
   actor_id uuid primary key references ledger_private.map_actors on delete cascade,
   enabled boolean not null,
@@ -55,7 +84,8 @@ revoke all on function ledger_private.map_clear_ray(uuid,integer,integer,integer
 create or replace function public.ledger_player_map(p_campaign uuid,p_sheet text,p_map uuid)
 returns jsonb language sql stable security definer set search_path='' as $$
   with allowed as materialized (
-    select p.* from ledger_private.map_publications p join public.ledger_campaign_sheets m on m.campaign_id=p.campaign_id
+    select p.*,f.ambient_light from ledger_private.map_publications p join public.ledger_campaign_sheets m on m.campaign_id=p.campaign_id
+    join ledger_private.scene_floors f on f.id=p.floor_id
     where p.campaign_id=p_campaign and p.published and p.public_id=p_map and m.user_id=auth.uid() and m.character_id=p_sheet
   ), actors as materialized (
     select a.*,coalesce((a.owner_id=auth.uid() and a.sheet_id=p_sheet) or a.controller_id=auth.uid(),false) as controlled
@@ -69,11 +99,13 @@ returns jsonb language sql stable security definer set search_path='' as $$
     select a.x_ft,a.y_ft,l.bright_ft,l.outer_ft from actors a join ledger_private.map_lights l on l.actor_id=a.id where l.enabled
   ), targets as materialized (
     select a.floor_id,v.public_id,v.public_name,a.kind,a.x_ft,a.y_ft,
-      greatest(case v.light when 'bright' then 2 when 'dim' then 1 else 0 end,
-        case when v.light<>'bright' then (select max(case when s.bright_ft>0 and d.ft2<=s.bright_ft^2 then 2 else 1 end)
+      greatest(case base.light when 'bright' then 2 when 'dim' then 1 else 0 end,
+        case when base.light<>'bright' then (select max(case when s.bright_ft>0 and d.ft2<=s.bright_ft^2 then 2 else 1 end)
           from sources s cross join lateral (select (a.x_ft-s.x_ft)^2+(a.y_ft-s.y_ft)^2 as ft2) d
           where d.ft2<=s.outer_ft^2 and ledger_private.map_clear_ray(a.floor_id,s.x_ft,s.y_ft,a.x_ft,a.y_ft)) end) as level
     from actors a join ledger_private.map_actor_sight v on v.actor_id=a.id
+    join allowed p on p.floor_id=a.floor_id
+    cross join lateral (select case when v.light='floor' then p.ambient_light else v.light end as light) base
     where not a.controlled and v.public_name<>'' and exists(select from observers o
       where (a.x_ft-o.x_ft)^2+(a.y_ft-o.y_ft)^2<=o.sight_ft^2)
   ), visible as (

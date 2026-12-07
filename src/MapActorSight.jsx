@@ -9,7 +9,7 @@ function SightForm({api,campaignId,floorId,actor}){
     setDraft(null);setError('');
     api.actorSight(campaignId,floorId,actor.id).then(row=>{
       if(!row)throw Error('Actor sight unavailable.');
-      if(active)setDraft(row);
+      if(active)setDraft(row.revision===0?{...row,light:'floor'}:row);
     }).catch(e=>{if(active)setError(e.message);});
     return ()=>{active=false;};
   },[api,campaignId,floorId,actor.id,retry]);
@@ -34,6 +34,7 @@ function SightForm({api,campaignId,floorId,actor}){
       <label className="l-field">Public token name<input maxLength={100} value={draft.name}
         onChange={e=>change('name',e.target.value)} placeholder="Private"/></label>
       <label className="l-field">Light at token<select aria-label="Light at token" value={draft.light} onChange={e=>change('light',e.target.value)}>
+        <option value="floor">Use floor lighting</option>
         <option value="bright">Bright light</option><option value="dim">Dim light</option><option value="dark">Ordinary darkness</option>
       </select></label>
       {actor.ownerId&&<><p>Set this character’s viewing distance for the scene. Zero disables sight of other tokens.</p>
