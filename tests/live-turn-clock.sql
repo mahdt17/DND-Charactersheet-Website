@@ -124,6 +124,14 @@ begin
   if prior_view#>>'{turn,actor}' is distinct from dragon or prior_view#>>'{turn,round}' is distinct from '2' then raise exception 'Active reveal did not publish round two'; end if;
   perform public.ledger_combat_command(c,e,'remove',jsonb_build_object('id',dragon));
   if public.ledger_player_combat_state(c,'dm-sheet')->'turn' is distinct from sheet_view->'turn' then raise exception 'Removed actor still announced'; end if;
+  perform public.ledger_combat_command(c,e,'visibility',jsonb_build_object('id',auth.uid()::text||':dm-sheet','visible',false));
+  perform public.ledger_combat_command(c,e,'visibility',jsonb_build_object('id','51360000-0000-4000-8000-000000000002:sheet','visible',false));
+  prior_view:=public.ledger_player_combat_state(c,'dm-sheet');
+  if prior_view ? 'turn' then raise exception 'Announced an actor after all rolled actors were hidden'; end if;
+  for cursor_serial in 5..10 loop
+    perform public.ledger_advance_turn(c,e,cursor_serial);
+    if public.ledger_player_combat_state(c,'dm-sheet') is distinct from prior_view then raise exception 'Private-only turns changed public state'; end if;
+  end loop;
   if public.ledger_player_combat_state(c,'sheet') is not null then raise exception 'Read from unowned sheet'; end if;
 end $$;
 rollback;
