@@ -77,6 +77,7 @@ begin
 end $$;
 -- The DM can also join the campaign with their own character.
 do $$ declare c uuid:=current_setting('clock.c')::uuid; e uuid; sheet_view jsonb;
+  prior_view jsonb; secret text:='51360000-0000-4000-8000-000000000006';
   dragon text:='51360000-0000-4000-8000-000000000005';
 begin
   perform set_config('request.jwt.claim.sub','51360000-0000-4000-8000-000000000001',true);
@@ -86,7 +87,9 @@ begin
   e:=(public.ledger_combat_state(c)->>'id')::uuid;
   perform public.ledger_combat_command(c,e,'roll','{"character":"dm-sheet","initiative":5}');
   perform public.ledger_combat_command(c,e,'add',jsonb_build_object('id',dragon,'name','Ancient Red Dragon','kind','Enemy','initiative',20));
+  prior_view:=public.ledger_player_combat_state(c,'dm-sheet');
   perform public.ledger_advance_turn(c,e,0);
+  if public.ledger_player_combat_state(c,'dm-sheet') is distinct from prior_view then raise exception 'Hidden opening changed the player view'; end if;
   if public.ledger_combat_state(c)#>>'{turn,actor}' is distinct from dragon then raise exception 'Missing dragon in DM controls'; end if;
   perform public.ledger_combat_command(c,e,'visibility',jsonb_build_object('id',dragon,'visible',true));
   sheet_view:=public.ledger_player_combat_state(c,'dm-sheet');
@@ -94,9 +97,33 @@ begin
   perform public.ledger_combat_command(c,e,'visibility',jsonb_build_object('id',dragon,'visible',false));
   sheet_view:=public.ledger_player_combat_state(c,'dm-sheet');
   if sheet_view is null or sheet_view::text like '%Ancient Red Dragon%' or sheet_view::text like '%'||dragon||'%'
-    or sheet_view#>>'{turn,round}' is distinct from '1' or sheet_view#>>'{turn,serial}' is distinct from '1'
+    or sheet_view ? 'turn'
     or not (sheet_view->'entries' @> '[{"name":"Scout","initiative":5}]')
     or not (sheet_view->'submittedCharacterIds' ? 'dm-sheet') then raise exception 'Incorrect initiative on DM-owned character sheet'; end if;
+  perform public.ledger_combat_command(c,e,'add',jsonb_build_object('id',secret,'name','Concealed scout','kind','Enemy','initiative',2));
+  perform set_config('request.jwt.claim.sub','51360000-0000-4000-8000-000000000002',true);
+  perform public.ledger_combat_command(c,e,'roll','{"character":"sheet","initiative":1}');
+  perform set_config('request.jwt.claim.sub','51360000-0000-4000-8000-000000000001',true);
+  perform public.ledger_advance_turn(c,e,1); -- Scout
+  prior_view:=public.ledger_player_combat_state(c,'dm-sheet');
+  if prior_view#>>'{turn,name}' is distinct from 'Scout' then raise exception 'Expected visible Scout'; end if;
+  perform public.ledger_advance_turn(c,e,2); -- concealed scout
+  if public.ledger_player_combat_state(c,'dm-sheet') is distinct from prior_view then raise exception 'Hidden middle turn changed public state'; end if;
+  perform public.ledger_advance_turn(c,e,3); -- Solo
+  sheet_view:=public.ledger_player_combat_state(c,'dm-sheet');
+  if sheet_view#>>'{turn,name}' is distinct from 'Solo' or (sheet_view#>>'{turn,serial}')::int is distinct from (prior_view#>>'{turn,serial}')::int+1
+    then raise exception 'Public clock did not move directly between visible actors'; end if;
+  perform public.ledger_advance_turn(c,e,4); -- concealed dragon opens round two
+  if public.ledger_player_combat_state(c,'dm-sheet') is distinct from sheet_view then raise exception 'Hidden round boundary changed public state'; end if;
+  perform set_config('request.jwt.claim.sub','51360000-0000-4000-8000-000000000002',true);
+  if public.ledger_combat_state(c)->'turn' is distinct from sheet_view->'turn'
+    or public.ledger_player_combat_state(c,'sheet')->'turn' is distinct from sheet_view->'turn' then raise exception 'Player clocks disagree'; end if;
+  perform set_config('request.jwt.claim.sub','51360000-0000-4000-8000-000000000001',true);
+  perform public.ledger_combat_command(c,e,'visibility',jsonb_build_object('id',dragon,'visible',true));
+  prior_view:=public.ledger_player_combat_state(c,'dm-sheet');
+  if prior_view#>>'{turn,actor}' is distinct from dragon or prior_view#>>'{turn,round}' is distinct from '2' then raise exception 'Active reveal did not publish round two'; end if;
+  perform public.ledger_combat_command(c,e,'remove',jsonb_build_object('id',dragon));
+  if public.ledger_player_combat_state(c,'dm-sheet')->'turn' is distinct from sheet_view->'turn' then raise exception 'Removed actor still announced'; end if;
   if public.ledger_player_combat_state(c,'sheet') is not null then raise exception 'Read from unowned sheet'; end if;
 end $$;
 rollback;
