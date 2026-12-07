@@ -352,6 +352,10 @@ try {
     await currentRow(order).getByText('Arden',{exact:true}).waitFor();
     await currentRow(order).getByText('Acting',{exact:true}).waitFor();
     assert.equal(await currentRow(order).count(),1);
+    const fill=await currentRow(order).evaluate(row=>getComputedStyle(row).backgroundColor);
+    assert.notEqual(fill,'rgba(0, 0, 0, 0)');
+    const inactive=order.locator('li:not([aria-current])');
+    if(await inactive.count())assert.notEqual(fill,await inactive.first().evaluate(row=>getComputedStyle(row).backgroundColor));
   }
   await button(dm,'Next turn').click();
   await playerBanner.getByText('2',{exact:true}).waitFor();

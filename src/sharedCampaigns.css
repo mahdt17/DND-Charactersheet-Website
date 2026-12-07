@@ -38,6 +38,7 @@
   background:color-mix(in srgb,var(--health) 20%,var(--surface));color:var(--text);
   border-inline-start:.3rem solid var(--health);border-radius:.35rem;padding-inline:.65rem
 }
+.combat-list li[aria-current="step"] small {color:var(--text)}
 .combat-acting {
   display:inline-block;margin-inline-start:.5rem;padding:.05rem .4rem;border:1px solid currentColor;
   border-radius:.3rem;color:var(--text);font-size:.75rem;font-weight:700;vertical-align:middle
