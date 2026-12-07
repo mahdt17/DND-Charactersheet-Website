@@ -135,6 +135,7 @@ function MapView({api,campaignId,characterId,close}){
         {floor.actors.length?<ul aria-label="Visible map actors">{floor.actors.map(actor=><li key={actor.id}>
           <button type="button" className="l-button" aria-pressed={actorId===actor.id}
             onClick={()=>setActorId(actor.id===actorId?null:actor.id)}>{actor.name}</button> · {actorKinds[actor.kind]} · ({actor.x}, {actor.y}) ft
+          {actor.illumination&&' · '+({bright:'Bright light',dim:'Dim light',dark:'Darkness'}[actor.illumination])}
         </li>)}</ul>:<p role="status">No actors are visible on this floor.</p>}
       </>}
     </div>;

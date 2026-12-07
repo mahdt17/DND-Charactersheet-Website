@@ -137,6 +137,13 @@ export function campaignService(client,userId) {
     actorSight(campaign,floor,actor) {
       return result(client.rpc('ledger_actor_sight',{p_campaign:campaign,p_floor:floor,p_actor:actor}));
     },
+    actorLight(campaign,floor,actor) {
+      return result(client.rpc('ledger_actor_light',{p_campaign:campaign,p_floor:floor,p_actor:actor}));
+    },
+    setActorLight(campaign,floor,actor,command,settings) {
+      return result(client.rpc('ledger_set_actor_light',{p_campaign:campaign,p_floor:floor,p_actor:actor,
+        p_command:command,p_revision:settings.revision,p_enabled:settings.enabled,p_bright:settings.bright,p_outer:settings.outer}));
+    },
     saveActorSight(campaign,floor,actor,command,settings) {
       return result(client.rpc('ledger_set_actor_sight',{p_campaign:campaign,p_floor:floor,p_actor:actor,
         p_command:command,p_revision:settings.revision,p_name:settings.name,p_light:settings.light,

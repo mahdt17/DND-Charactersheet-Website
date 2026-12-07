@@ -121,3 +121,8 @@ To move a token between floors, the DM saves it at a passage entrance, opens **E
 Apply `supabase/map_sight.sql` after the player map geometry migration. Under **Edit** → **Player sight and visibility**, give a linked character a scene sight range and a darkvision range in feet. Give another token a public name and set the light at its position to let eligible characters see it. A blank public name keeps it private to its owner and controller. The server checks the active sheet, floor, distance, walls and closed doors before returning the public name and position. This controls token visibility. Shared drawings still go to everyone with access to that floor.
 
 In the DM actor editor, **Choose actor source** starts a token from a compendium monster or one of the DM's saved character sheets. Copies of monsters track their own hit points. A token linked to a saved sheet displays HP from that character.
+### Carried lights on the player map
+
+Apply `supabase/map_lighting.sql` after `supabase/map_sight.sql`. In the DM actor editor, open **Carried light source**, enable **Emit light**, and set both radii in feet from the token. A bright radius of 20 and an outer radius of 40 gives 20 feet of bright light followed by 20 feet of dim light. Turn off **Emit light** to put the light out while keeping its radii.
+
+The source follows the token, including between floors. A wall or closed door can block the light or the observer’s view. A hidden carrier can illuminate a publicly named token without revealing the carrier. When the carrier is dismissed, its light goes out.

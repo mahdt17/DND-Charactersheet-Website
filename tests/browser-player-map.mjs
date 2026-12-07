@@ -190,6 +190,15 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   assert.equal(await rpc(playerClient,'ledger_player_map_geometry',{...wrongSheet,p_map:publicId}),null);
   await checkGeometry({maps,view,playerClient,membership,publicId,privateNote,noteId});
   await checkSight(maps,view,owned,privateActor);
+  await button(maps,'Edit '+controlled).click();
+  await maps.getByText('Carried light source',{exact:true}).click();
+  const lantern=maps.getByRole('group',{name:'Light source settings'});
+  await field(lantern,'Emit light').check();
+  await field(lantern,'Bright radius (ft)').fill('20');
+  await field(lantern,'Outer radius (ft)').fill('60');
+  await button(lantern,'Save light source').click();
+  await lantern.getByText('Light source saved.').waitFor();
+  await list.getByRole('listitem').filter({hasText:'Marble sentinel'}).filter({hasText:'Dim light'}).waitFor();
   await button(list,owned).focus();
   await button(list,owned).press('Space');
   assert.equal(await button(list,owned).getAttribute('aria-pressed'),'true');
@@ -215,6 +224,7 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   await button(maps,'Take stairs at (26, 33) to Hidden gallery (-15 ft)').click();
   await floor.locator('option:checked').filter({hasText:'Hidden gallery'}).waitFor({state:'attached'});
   await button(detached,controlled).waitFor({state:'hidden'});
+  await button(detached,'Marble sentinel').waitFor({state:'hidden'});
   await button(detached,owned).waitFor();
   assert(!(await detached.innerText()).includes('Hidden gallery'));
   await field(maps,'Map tool').selectOption('actors');
@@ -222,6 +232,7 @@ export async function exercisePlayerMap({dm,player,dmClient,playerClient,campaig
   assert.equal(await field(maps,'Current actor HP').inputValue(),'4');
   await maps.getByRole('button',{name:/Take stairs at \(5, 10\)/}).click();
   await button(detached,controlled).waitFor();
+  await button(detached,'Marble sentinel').waitFor();
   // Revoked content must disappear in the second window while the player uses the sheet.
   await button(publish,'Unpublish floor').click();
   await button(publish,'Publish floor').waitFor();
