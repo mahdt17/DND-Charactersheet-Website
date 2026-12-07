@@ -76,7 +76,7 @@ begin
   if not exists(select from jsonb_array_elements(public.ledger_download_encounter(c,e)->'events') ev where ev->>'action'='expired') then raise exception 'Missing log expiry'; end if;
 end $$;
 -- The DM can also join the campaign with their own character.
-do $ declare c uuid:=current_setting('clock.c')::uuid; e uuid; sheet_view jsonb;
+do $$ declare c uuid:=current_setting('clock.c')::uuid; e uuid; sheet_view jsonb;
   dragon text:='51360000-0000-4000-8000-000000000005';
 begin
   perform set_config('request.jwt.claim.sub','51360000-0000-4000-8000-000000000001',true);
@@ -98,5 +98,5 @@ begin
     or not (sheet_view->'entries' @> '[{"name":"Scout","initiative":5}]')
     or not (sheet_view->'submittedCharacterIds' ? 'dm-sheet') then raise exception 'Incorrect initiative on DM-owned character sheet'; end if;
   if public.ledger_player_combat_state(c,'sheet') is not null then raise exception 'Read from unowned sheet'; end if;
-end $;
+end $$;
 rollback;
