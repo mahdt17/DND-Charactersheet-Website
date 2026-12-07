@@ -333,19 +333,34 @@ try {
     if(!response.url().endsWith('/rpc/ledger_player_combat_state')||response.status()!==200)return false;
     try{return (await response.json())?.turn?.serial===1;}catch{return false;}
   });
+  const currentRow=order=>order.locator('li[aria-current="step"]');
+  assert.equal(await currentRow(dmOrder).count(),0);
+  assert.equal(await currentRow(playerOrder).count(),0);
   await button(dm,'Begin turns').click();
   const hiddenTurn=await (await hiddenTurnResponse).json();
   assert.equal(hiddenTurn.turn.actor,null);
   assert.equal(hiddenTurn.turn.name,null);
   assert(!hiddenTurn.entries.some(row=>row.name==='Gate guard'));
-  await player.getByText('Round 1 · DM turn',{exact:true}).waitFor();
+  const playerBanner=player.getByRole('region',{name:'Live encounter'}).getByRole('status');
+  await playerBanner.getByText('DM turn',{exact:true}).waitFor();
+  await playerBanner.getByText('1',{exact:true}).waitFor();
+  await currentRow(dmOrder).getByText('Gate guard',{exact:true}).waitFor();
+  assert.equal(await currentRow(playerOrder).count(),0);
   await button(dm,'Next turn').click();
-  await player.getByText('Round 1 · Arden',{exact:true}).waitFor();
+  await playerBanner.getByText('Arden',{exact:true}).waitFor();
+  for(const order of [dmOrder,playerOrder]){
+    await currentRow(order).getByText('Arden',{exact:true}).waitFor();
+    await currentRow(order).getByText('Acting',{exact:true}).waitFor();
+    assert.equal(await currentRow(order).count(),1);
+  }
   await button(dm,'Next turn').click();
-  await player.getByText('Round 2 · DM turn',{exact:true}).waitFor();
+  await playerBanner.getByText('2',{exact:true}).waitFor();
+  await playerBanner.getByText('DM turn',{exact:true}).waitFor();
+  assert.equal(await currentRow(playerOrder).count(),0);
   await player.getByRole('region',{name:'Timed effects'}).getByText('0:54 · 9 rounds',{exact:true}).waitFor();
   await button(dm,'Show Gate guard to players').click();
-  await playerOrder.getByText('Gate guard').waitFor();
+  await currentRow(playerOrder).getByText('Gate guard',{exact:true}).waitFor();
+  await playerBanner.getByText('Gate guard',{exact:true}).waitFor();
   assert.match(await playerOrder.locator('li').first().innerText(),/Gate guard/);
   assert.deepEqual(await playerOrder.locator('li > span').allTextContents(),await dmOrder.locator('li > span').allTextContents());
   await dm.getByLabel('Combatant name').fill('Goblin');

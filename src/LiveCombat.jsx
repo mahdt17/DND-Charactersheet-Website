@@ -50,15 +50,27 @@ export function usePlayerCombat(api,characterId){
   return {campaignId,encounter,submitted,busy,initiative,error:error||membershipError||(encounter&&notice?.key===rollKey&&notice.error)};
 }
 
+function TurnBanner({turn,fallback}) {
+  return <div className="combat-turn-banner" role="status" aria-atomic="true">
+    <div className="combat-round"><span className="combat-turn-label">Round</span><strong>{turn.round}</strong></div>
+    <div className="combat-current"><span className="combat-turn-label">Current turn</span><strong>{turn.name||fallback}</strong></div>
+  </div>;
+}
+
 function InitiativeOrder({encounter,onRemove,onVisibility,busy}){
   const ordered=[...encounter.entries].sort((a,b)=>(b.initiative??-Infinity)-(a.initiative??-Infinity)||(a.id<b.id?-1:a.id>b.id?1:0));
   return ordered.length?<ol className="combat-list" aria-label="Initiative order">
-    {ordered.map(entry=><li key={entry.id}><div><strong>{entry.name}</strong> <small>{entry.kind}{onVisibility&&!entry.visible?' · Hidden':''}</small></div>
-      <span>{entry.initiative??'Awaiting roll'}</span>
-      {onVisibility&&<button className="l-button" disabled={busy} aria-label={(entry.visible?'Hide '+entry.name+' from players':'Show '+entry.name+' to players')} onClick={()=>onVisibility(entry)}>
+    {ordered.map(entry=>{
+      const active=entry.id===encounter.turn?.actor;
+      return <li key={entry.id} aria-current={active?'step':undefined}>
+        <div><strong>{entry.name}</strong> <small>{entry.kind}{onVisibility&&!entry.visible?' · Hidden':''}</small>
+        {active&&<span className="combat-acting">Acting</span>}</div>
+        <span>{entry.initiative??'Awaiting roll'}</span>
+        {onVisibility&&<button className="l-button" disabled={busy} aria-label={(entry.visible?'Hide '+entry.name+' from players':'Show '+entry.name+' to players')} onClick={()=>onVisibility(entry)}>
         {entry.visible?'Hide from players':'Show to players'}</button>}
-      {onRemove&&entry.kind!=='Player'&&<button className="l-button" disabled={busy} aria-label={'Remove '+entry.name+' from combat'} onClick={()=>onRemove(entry.id)}>Remove</button>}
-    </li>)}</ol>:<p>Waiting for combatants.</p>;
+        {onRemove&&entry.kind!=='Player'&&<button className="l-button" disabled={busy} aria-label={'Remove '+entry.name+' from combat'} onClick={()=>onRemove(entry.id)}>Remove</button>}
+      </li>;
+    })}</ol>:<p>Waiting for combatants.</p>;
 }
 
 export function PlayerCombat({combat,onRoll}){
@@ -67,7 +79,7 @@ export function PlayerCombat({combat,onRoll}){
     <button className="l-button primary" disabled={combat.busy||combat.submitted} onClick={onRoll}>
       {combat.submitted?'Initiative submitted':'Roll encounter initiative'}</button>
     {combat.error&&<p role="alert">{combat.error}</p>}
-    {combat.encounter.turn&&<p role="status">Round {combat.encounter.turn.round} · {combat.encounter.turn.name||'DM turn'}</p>}
+    {combat.encounter.turn&&<TurnBanner turn={combat.encounter.turn} fallback="DM turn"/>}
     <InitiativeOrder encounter={combat.encounter}/>
   </section>;
 }
@@ -95,7 +107,7 @@ export function DMCombat({api,campaignId,roll,characters,sheetInitiative}){
         <button className="l-button primary" disabled={busy||!title.trim()}>Start live encounter</button>
       </form>:<>
         <div className="l-section-head"><h4>{encounter.name}</h4><button className="l-button" disabled={busy} onClick={()=>command('end',{})}>End encounter</button></div>
-        <div className="l-toolbar">{encounter.turn&&<strong role="status">Round {encounter.turn.round} · {encounter.turn.name||'Combatant removed'}</strong>}
+        <div className="combat-turn-controls">{encounter.turn&&<TurnBanner turn={encounter.turn} fallback="Combatant removed"/>}
           <button type="button" className="l-button primary" disabled={busy||!encounter.entries.some(e=>e.initiative!=null)} onClick={()=>command('advance',{})}>{encounter.turn?'Next turn':'Begin turns'}</button>
         </div>
         <InitiativeOrder encounter={encounter} busy={busy} onVisibility={entry=>command('visibility',{id:entry.id,visible:!entry.visible})} onRemove={id=>command('remove',{id})}/>
