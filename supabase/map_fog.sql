@@ -63,7 +63,7 @@ $$;
 
 create function ledger_private.fog_contains_shape(mask bit varying,shape jsonb) returns boolean
 language plpgsql immutable strict set search_path='' as $$
-declare x0 integer; y0 integer; x1 integer; y1 integer;
+declare x0 integer; y0 integer; x1 integer; y1 integer; first_col integer; ncols integer;
 begin
   if shape ? 'points' then
     select min((pt->>0)::int),min((pt->>1)::int),max((pt->>0)::int),max((pt->>1)::int)
@@ -72,10 +72,10 @@ begin
     x0:=(shape->>'x')::int;y0:=(shape->>'y')::int;x1:=x0+(shape->>'width')::int;y1:=y0+(shape->>'depth')::int;
   end if;
   -- Require the entire bounding rectangle. A partially explored outline must not disclose its other vertices.
+  first_col:=least(39,x0/5);
+  ncols:=least(39,greatest(x0,x1-1)/5)-first_col+1;
   for r in least(29,y0/5)..least(29,greatest(y0,y1-1)/5) loop
-    for c in least(39,x0/5)..least(39,greatest(x0,x1-1)/5) loop
-      if get_bit(mask,r*40+c)=0 then return false; end if;
-    end loop;
+    if position(B'0' in substring(mask from r*40+first_col+1 for ncols))>0 then return false; end if;
   end loop;
   return true;
 end $$;
@@ -92,7 +92,10 @@ begin
   if mask is null then return projection; end if;
   return projection || jsonb_build_object('fog',mask::text,'actors',(select coalesce(jsonb_agg(a order by ord),'[]')
     from jsonb_array_elements(projection->'actors') with ordinality items(a,ord)
-    where not (a ? 'illumination') or get_bit(mask,least(29,(a->>'y')::int/5)*40+least(39,(a->>'x')::int/5))=1));
+    where get_bit(mask,least(29,(a->>'y')::int/5)*40+least(39,(a->>'x')::int/5))=1
+      or exists(select from ledger_private.map_actors own join ledger_private.map_publications p on p.floor_id=own.floor_id
+        where own.id=(a->>'id')::uuid and p.public_id=p_map and p.campaign_id=p_campaign and
+          ((own.owner_id=auth.uid() and own.sheet_id=p_sheet) or own.controller_id=auth.uid()))));
 end $$;
 create or replace function public.ledger_player_map_geometry(p_campaign uuid,p_sheet text,p_map uuid) returns jsonb
 language sql stable security definer set search_path='' as $$
