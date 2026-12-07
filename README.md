@@ -128,3 +128,9 @@ Apply `supabase/map_lighting.sql` after `supabase/map_sight.sql`. Set the floor�
 In the DM actor editor, open **Carried light source**, enable **Emit light**, and set both radii in feet from the token. A bright radius of 20 and an outer radius of 40 gives 20 feet of bright light followed by 20 feet of dim light. Turn off **Emit light** to put the light out while keeping its radii.
 
 The source follows the token, including between floors. A wall or closed door can block the light or the observer’s view. A hidden carrier can illuminate a publicly named token without revealing the carrier. When the carrier is dismissed, its light goes out.
+
+### Character fog of war
+
+Apply `supabase/map_fog.sql` after the lighting migration. In **DM maps**, open **Character fog of war**, choose a shared sheet and enable fog for the current floor. Pick two corners on the preview or enter a rectangle in feet, then choose **Reveal rectangle** or **Conceal rectangle**. Squares are five feet wide. Turning fog off preserves that sheet’s revealed squares for the next time it is enabled.
+
+A player can always locate owned or controlled tokens. Other tokens must be in both sight and explored territory. A shared shape appears once the rectangle that contains it is fully explored. The server filters the floor before it reaches the browser.

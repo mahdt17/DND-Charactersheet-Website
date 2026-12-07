@@ -6,7 +6,7 @@ import {watchRoster} from './lib/sharedCampaigns';
 import {drawMapActors,actorKinds} from './lib/mapActors.mjs';
 import {floorWidth,floorDepth,drawingPoint} from './lib/mapDrawing.mjs';
 import {drawMapGrid} from './lib/mapGrid.mjs';
-import {readPlayerMap,drawPlayerGeometry,geometryNames,actorAtPoint} from './lib/playerMap.mjs';
+import {readPlayerMap,drawPlayerGeometry,drawFog,geometryNames,actorAtPoint} from './lib/playerMap.mjs';
 
 function Board({floor,zoom,grid,actor,onSelect}){
   const canvas=useRef(null);
@@ -19,6 +19,7 @@ function Board({floor,zoom,grid,actor,onSelect}){
     ctx.strokeStyle=color;ctx.lineWidth=.18;ctx.globalAlpha=.22;
     drawMapGrid(ctx,grid,floorWidth,floorDepth);ctx.globalAlpha=1;
     drawPlayerGeometry(ctx,floor.geometry,color);
+    drawFog(ctx,floor.fog);
     drawMapActors(ctx,floor.actors,color);
     if(actor){
       ctx.beginPath();ctx.arc(actor.x,actor.y,3.1,0,2*Math.PI);
@@ -126,6 +127,7 @@ function MapView({api,campaignId,characterId,close}){
       {snapshot?.catalog.length===0&&<p role="status">No floors are currently published.</p>}
       {floor&&<>
         <Board floor={floor} zoom={zoom} grid={grid} actor={actor} onSelect={setActorId}/>
+        {floor.fog&&<p>Explored area: {floor.fog.split('1').length-1} of 1,200 squares.</p>}
         <p>200 x 150 ft{grid!=='none'&&' · 5-ft grid'}</p>
         {!!floor.geometry.length&&<details><summary>Published geometry</summary>
           <ul aria-label="Published map geometry">{floor.geometry.filter(s=>Object.hasOwn(geometryNames,s.kind)).map(s=><li key={s.id}>

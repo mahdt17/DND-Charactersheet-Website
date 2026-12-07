@@ -4,6 +4,7 @@ import MapImageEditor from './MapImageEditor';
 import FloorFeatures,{drawFloorFeatures} from './FloorFeatures';
 import ManageCampaignMap from './ManageCampaignMap';
 import PublishFloor from './PublishFloor';
+import MapFog from './MapFog';
 import ShareMapGeometry from './ShareMapGeometry';
 import ShapeControls from './ShapeControls';
 import EditMapSketch from './EditMapSketch';
@@ -505,6 +506,7 @@ function Maps({api,campaignId,close,roster,characters}){
       <ManageCampaignMap key={scene.id+':'+(floor?.id||'')} api={api} campaignId={campaignId}
         scene={scene} floor={floor} onSaved={reloadCatalog}/>
       {floor&&<PublishFloor api={api} campaignId={campaignId} floorId={floor.id}/>}
+      {floor&&<MapFog key={'fog-'+floor.id} api={api} campaignId={campaignId} floorId={floor.id} roster={roster}/>}
       {encounterError&&<p role="alert">{encounterError} <button type="button" className="l-button" onClick={refreshEncounter}>Retry encounter</button></p>}
       {floor&&<FloorEditor key={floor.id} api={api} campaignId={campaignId} id={floor.id} floors={scene.floors} view={view} updateView={updateView}
         roster={roster} characters={characters} encounterId={encounter===undefined?undefined:encounter?.id||null}/>}</>}

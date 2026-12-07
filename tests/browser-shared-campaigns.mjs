@@ -68,7 +68,11 @@ try {
   await exerciseMapTools(dm,maps,fixtureClients.get('dm'),invite);
   await exerciseMapActors(dm,maps,fixtureClients.get('dm'),fixtureClients.get('player'),invite);
   const mapRequests=[];
-  const countMapRequest=request=>{if(request.url().includes('/rpc/ledger_')&&request.url().includes('map'))mapRequests.push(request.url());};
+  const countMapRequest=request=>{
+    const path=new URL(request.url()).pathname;
+    // Publication status refreshes independently when a saved change reaches the campaign watcher.
+    if(path.includes('/rpc/ledger_')&&path.includes('map')&&!path.endsWith('/ledger_map_publication'))mapRequests.push(request.url());
+  };
   dm.on('request',countMapRequest);
   await button(maps,'Edit room at 0, 0').click();
   await maps.getByLabel('Left (ft)',{exact:true}).fill('15');

@@ -14,35 +14,33 @@ test('player reads use only published map IDs scoped to the active campaign and 
   const calls=[];
   const api={
     async playerMaps(campaign,sheet){calls.push([campaign,sheet]);return catalog;},
-    async playerMap(campaign,sheet,id){calls.push([campaign,sheet,id]);return {id,label:'East gate',actors:[]};},
-    async playerMapGeometry(campaign,sheet,id){calls.push(['geometry',campaign,sheet,id]);return [];}
+    async playerFloorView(campaign,sheet,id){calls.push([campaign,sheet,id]);return {id,label:'East gate',actors:[],geometry:[]};}
   };
   const initial=await readPlayerMap(api,'camp','hero','private-or-revoked-id');
   assert.equal(initial.floor.id,'west-public');
   const next=await readPlayerMap(api,'camp','hero','east-public');
   assert.equal(next.floor.id,'east-public');
-  assert.deepEqual(calls,[['camp','hero'],['camp','hero','west-public'],['geometry','camp','hero','west-public'],
-    ['camp','hero'],['camp','hero','east-public'],['geometry','camp','hero','east-public']]);
+  assert.deepEqual(calls,[['camp','hero'],['camp','hero','west-public'],['camp','hero'],['camp','hero','east-public']]);
 });
 
 test('revocation drops every actor and label from the unavailable map',async()=>{
   const catalog=[{id:'west',label:'West gate'},{id:'east',label:'East gate'}];
-  const api={playerMaps:async()=>catalog,playerMap:async()=>null,playerMapGeometry:async()=>[]};
+  const api={playerMaps:async()=>catalog,playerFloorView:async()=>null};
   assert.deepEqual(await readPlayerMap(api,'camp','hero','east'),{catalog:[catalog[0]],floor:null});
   api.playerMaps=async()=>[];
-  api.playerMap=()=>assert.fail('Empty catalog must not trigger a detail read');
+  api.playerFloorView=()=>assert.fail('Empty catalog must not trigger a detail read');
   assert.deepEqual(await readPlayerMap(api,'camp','hero','east'),{catalog:[],floor:null});
 });
 
 test('a mismatched detail response is never rendered under another floor',async()=>{
-  const api={playerMaps:async()=>[{id:'west',label:'West gate'}],playerMapGeometry:async()=>[],
-    playerMap:async()=>({id:'east',actors:[{name:'Wrong floor'}]})};
+  const api={playerMaps:async()=>[{id:'west',label:'West gate'}],
+    playerFloorView:async()=>({id:'east',actors:[{name:'Wrong floor'}],geometry:[]})};
   assert.deepEqual(await readPlayerMap(api,'camp','hero','west'),{catalog:[],floor:null});
 });
 
-test('revocation during geometry read also clears the actor projection',async()=>{
+test('an incomplete floor snapshot clears the actor projection',async()=>{
   const api={playerMaps:async()=>[{id:'floor',label:'Town'}],
-    playerMap:async()=>({id:'floor',label:'Town',actors:[{name:'Ranger'}]}),playerMapGeometry:async()=>null};
+    playerFloorView:async()=>({id:'floor',label:'Town',actors:[{name:'Ranger'}],geometry:null})};
   assert.deepEqual(await readPlayerMap(api,'camp','hero','floor'),{catalog:[],floor:null});
 });
 

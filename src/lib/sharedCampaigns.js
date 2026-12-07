@@ -116,6 +116,16 @@ export function campaignService(client,userId) {
     playerMapGeometry(campaign,sheet,map) {
       return result(client.rpc('ledger_player_map_geometry',{p_campaign:campaign,p_sheet:sheet,p_map:map}));
     },
+    playerFloorView(campaign,sheet,map) {
+      return result(client.rpc('ledger_player_floor_view',{p_campaign:campaign,p_sheet:sheet,p_map:map}));
+    },
+    readFog(campaign,floor,member) {
+      return result(client.rpc('ledger_dm_fog',{p_campaign:campaign,p_floor:floor,p_owner:member.user_id,p_sheet:member.character_id}));
+    },
+    editFog(campaign,floor,member,revision,id,action,rect) {
+      return result(client.rpc('ledger_edit_fog',{p_campaign:campaign,p_floor:floor,p_owner:member.user_id,p_sheet:member.character_id,
+        p_revision:revision,p_command:id,p_action:action,p_x:rect.x,p_y:rect.y,p_width:rect.width,p_height:rect.height}));
+    },
     mapGeometryShares(campaign,floor) {
       return result(client.rpc('ledger_map_geometry_shares',{p_campaign:campaign,p_floor:floor}));
     },

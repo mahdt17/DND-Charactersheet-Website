@@ -3,15 +3,22 @@ export async function readPlayerMap(api,campaignId,characterId,requestedId){
   const catalog=await api.playerMaps(campaignId,characterId);
   const selected=catalog.find(map=>map.id===requestedId)||catalog[0];
   if(!selected)return {catalog:[],floor:null};
-  const [floor,geometry]=await Promise.all([
-    api.playerMap(campaignId,characterId,selected.id),
-    api.playerMapGeometry(campaignId,characterId,selected.id)
-  ]);
-  if(floor?.id!==selected.id||geometry==null){
-    // A DM can unpublish the floor between the two reads.
+  const floor=await api.playerFloorView(campaignId,characterId,selected.id);
+  if(floor?.id!==selected.id||!Array.isArray(floor.geometry)){
+    // The DM can unpublish a floor after the catalog read.
     return {catalog:catalog.filter(map=>map.id!==selected.id),floor:null};
   }
-  return {catalog,floor:{id:floor.id,label:floor.label,actors:floor.actors,geometry}};
+  return {catalog,floor};
+}
+
+export function drawFog(ctx,mask){
+  if(!mask)return;
+  ctx.save();ctx.fillStyle='#38414f';
+  for(let row=0;row<30;row++){
+    const cells=mask.slice(row*40,row*40+40);
+    for(const span of cells.matchAll(/0+/g))ctx.fillRect(span.index*5,row*5,span[0].length*5,5);
+  }
+  ctx.restore();
 }
 
 export const geometryNames={room:'Room',terrain:'Terrain',object:'Object',obstacle:'Obstacle',
