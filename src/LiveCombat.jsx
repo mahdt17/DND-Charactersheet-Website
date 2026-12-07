@@ -3,16 +3,16 @@ import EncounterLogs from './EncounterLogs';
 import EncounterPicker from './EncounterPicker';
 import {watchRoster} from './lib/sharedCampaigns';
 
-export function useEncounter(api,campaignId){
+export function useEncounter(api,campaignId,read=api?.encounter){
   const [snapshot,setSnapshot]=useState(null),[revision,setRevision]=useState(0);
   const refresh=useCallback(()=>setRevision(n=>n+1),[]);
   useEffect(()=>{
     if(!api||!campaignId)return;
     return watchRoster(api,campaignId,
-      encounter=>setSnapshot({campaignId,encounter}),
-      error=>setSnapshot({campaignId,error}),api.encounter);
-  },[api,campaignId,revision]);
-  return {...(campaignId&&snapshot?.campaignId===campaignId?snapshot:{}),refresh};
+      encounter=>setSnapshot({api,campaignId,read,encounter}),
+      error=>setSnapshot({api,campaignId,read,error}),read);
+  },[api,campaignId,read,revision]);
+  return {...(campaignId&&snapshot?.api===api&&snapshot.campaignId===campaignId&&snapshot.read===read?snapshot:{}),refresh};
 }
 
 export function usePlayerCombat(api,characterId){
@@ -24,7 +24,8 @@ export function usePlayerCombat(api,characterId){
       message=>{setMembership(null);setMembershipError(message);},()=>api.membership(characterId));
   },[api,characterId]);
   const campaignId=membership?.characterId===characterId?membership.campaignId:'';
-  const {encounter,error,refresh}=useEncounter(api,campaignId);
+  const readPlayerEncounter=useCallback(id=>api.playerEncounter(id,characterId),[api,characterId]);
+  const {encounter,error,refresh}=useEncounter(api,campaignId,readPlayerEncounter);
   const participant=encounter?.entries.find(row=>row.id===api.userId+':'+characterId);
   const rollKey=JSON.stringify([encounter?.id,api?.userId,characterId]);
   const submitted=encounter?.submittedCharacterIds?.includes(characterId)||participant?.initiative!=null||(encounter&&notice?.key===rollKey&&notice.ok);

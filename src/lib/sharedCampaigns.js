@@ -184,6 +184,9 @@ export function campaignService(client,userId) {
       return result(client.rpc('ledger_adjust_effect',{p_campaign:campaign,p_owner:member.user_id,p_sheet:member.character_id,p_key:effect.timerInstance||effect.id,p_before:effect.remainingSeconds??null,p_seconds:seconds}));
     },
     advanceTurn(campaign,encounter,serial) { return result(client.rpc('ledger_advance_turn',{p_campaign:campaign,p_encounter:encounter,p_serial:serial})); },
+    playerEncounter(campaign,character) {
+      return result(client.rpc('ledger_player_combat_state',{p_campaign:campaign,p_character:character}));
+    },
     encounter(id) {
       if(!encounterReads.has(id)){
         const read=result(client.rpc('ledger_combat_state',{p_campaign:id})).finally(()=>encounterReads.delete(id));

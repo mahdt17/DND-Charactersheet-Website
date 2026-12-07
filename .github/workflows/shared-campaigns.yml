@@ -57,6 +57,7 @@ on:
       - 'tests/campaign-maps.sql'
       - 'src/EncounterLogs.jsx'
       - 'supabase/encounter_logs.sql'
+      - 'supabase/player_initiative.sql'
       - 'supabase/live_turn_clock.sql'
       - 'tests/live-turn-clock.sql'
       - 'src/EncounterPicker.jsx'
@@ -118,6 +119,7 @@ jobs:
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/private_encounter_initiative.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/encounter_logs.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/live_turn_clock.sql
+          psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/player_initiative.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/campaign_maps.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/manage_campaign_maps.sql
           psql "$DB_URL" -1 -v ON_ERROR_STOP=1 -f supabase/edit_map_sketches.sql
