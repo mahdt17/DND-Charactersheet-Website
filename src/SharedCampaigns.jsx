@@ -1,6 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Plus,LogIn,Trash2} from 'lucide-react';
 import './sharedCampaigns.css';
+import EffectCorrection from './EffectCorrection';
+import CampaignMaps from './CampaignMaps';
 import CampaignRewards from './CampaignRewards';
 import {DMCombat} from './LiveCombat';
 import {invitePattern,watchRoster} from './lib/sharedCampaigns';
@@ -25,7 +27,11 @@ export function LiveCampaignSheet({campaign,member,api,back,renderSheet}){
     },message=>{version++;lastStamp=undefined;setRecord(null);setError(message);});
     return ()=>{active=false;stop();};
   },[api,campaign.id,member,back,retry]);
-  if(record)return <><CampaignRewards char={record.data} change={async(field,adding,entry,amount)=>{
+  const [activeEncounter,setActiveEncounter]=useState(null);
+  useEffect(()=>watchRoster(api,campaign.id,setActiveEncounter,()=>setActiveEncounter(null),api.encounter),[api,campaign.id]);
+  if(record)return <>{activeEncounter&&<EffectCorrection effects={record.data.activeEffects} save={async(effect,seconds)=>{
+    try{await api.adjustEffect(campaign.id,member,effect,seconds);}finally{setRetry(n=>n+1);}
+  }}/>}<CampaignRewards char={record.data} change={async(field,adding,entry,amount)=>{
     try{
       if(!adding&&field==='inventory')await api.editSheet(campaign.id,member,'remove_quantity',{item:entry,amount});
       else await api.reward(campaign.id,member,field,adding,entry);
@@ -56,6 +62,7 @@ function PartyRoster({campaign,api,onDelete,onOpen,roll,characters,sheetInitiati
     <div className="l-section-head"><h2>{campaign.name}</h2><button className="l-button party-danger" onClick={onDelete}><Trash2 size={16}/>Delete campaign</button></div>
     <label className="l-field"><span>Campaign invite code</span><input value={campaign.id} readOnly onFocus={e=>e.target.select()}/></label>
     <button className="l-button" onClick={async()=>{try{await navigator.clipboard.writeText(campaign.id);setCopied(true);}catch{setCopied(false);}}}>{copied?'Code copied':'Copy invite code'}</button>
+    <CampaignMaps api={api} campaignId={campaign.id} roster={rows||[]} characters={characters}/>
     <DMCombat characters={characters} sheetInitiative={sheetInitiative} roll={roll} api={api} campaignId={campaign.id}/>
     <h3>Live party roster</h3>
     {error?<p role="alert">{error} <button className="l-button" onClick={()=>setRetry(n=>n+1)}>Retry</button></p>:

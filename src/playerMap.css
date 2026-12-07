@@ -1,0 +1,32 @@
+body:has(> .player-map-sidecar) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(21rem, 36%);
+  align-items: start;
+}
+body:has(> .player-map-sidecar) > #root { min-width: 0; }
+.player-map-sidecar {
+  box-sizing: border-box;
+  position: sticky;
+  top: 0;
+  max-height: 100dvh;
+  overflow: auto;
+  padding: 1rem;
+  color: var(--text, CanvasText);
+  background: var(--bg, Canvas);
+  border-inline-start: 1px solid var(--border, currentColor);
+}
+.player-map-sidecar .l-toolbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+.player-map-sidecar select { max-width: 100%; }
+.player-map-sidecar li { overflow-wrap: anywhere; }
+@media (max-width: 56rem) {
+  body:has(> .player-map-sidecar) { grid-template-columns: minmax(0, 1fr); }
+  .player-map-sidecar {
+    grid-row: 1;
+    position: static;
+    max-height: 55dvh;
+    border-inline-start: 0;
+    border-bottom: 1px solid var(--border, currentColor);
+  }
+}
+.player-map-window { max-width: 90rem; margin: auto; padding: 1rem; }
+[aria-label="Visible map actors"] button[aria-pressed="true"] { outline: 2px solid currentColor; }
