@@ -329,7 +329,15 @@ try {
   const playerOrder=player.getByRole('list',{name:'Initiative order'});
   await button(dm,'Show Gate guard to players').waitFor();
   assert.equal(await playerOrder.getByText('Gate guard').count(),0);
+  const hiddenTurnResponse=player.waitForResponse(async response=>{
+    if(!response.url().endsWith('/rpc/ledger_player_combat_state')||response.status()!==200)return false;
+    try{return (await response.json())?.turn?.serial===1;}catch{return false;}
+  });
   await button(dm,'Begin turns').click();
+  const hiddenTurn=await (await hiddenTurnResponse).json();
+  assert.equal(hiddenTurn.turn.actor,null);
+  assert.equal(hiddenTurn.turn.name,null);
+  assert(!hiddenTurn.entries.some(row=>row.name==='Gate guard'));
   await player.getByText('Round 1 · DM turn',{exact:true}).waitFor();
   await button(dm,'Next turn').click();
   await player.getByText('Round 1 · Arden',{exact:true}).waitFor();

@@ -75,4 +75,28 @@ begin
   perform public.ledger_combat_command(c,e,'end','{}');
   if not exists(select from jsonb_array_elements(public.ledger_download_encounter(c,e)->'events') ev where ev->>'action'='expired') then raise exception 'Missing log expiry'; end if;
 end $$;
+-- The DM can also join the campaign with their own character.
+do $ declare c uuid:=current_setting('clock.c')::uuid; e uuid; sheet_view jsonb;
+  dragon text:='51360000-0000-4000-8000-000000000005';
+begin
+  perform set_config('request.jwt.claim.sub','51360000-0000-4000-8000-000000000001',true);
+  insert into public.characters(user_id,id,name,data) values(auth.uid(),'dm-sheet','Scout','{}');
+  insert into public.ledger_campaign_sheets(character_id,campaign_id) values('dm-sheet',c);
+  perform public.ledger_combat_command(c,null,'start','{"name":"Dragon encounter"}');
+  e:=(public.ledger_combat_state(c)->>'id')::uuid;
+  perform public.ledger_combat_command(c,e,'roll','{"character":"dm-sheet","initiative":5}');
+  perform public.ledger_combat_command(c,e,'add',jsonb_build_object('id',dragon,'name','Ancient Red Dragon','kind','Enemy','initiative',20));
+  perform public.ledger_advance_turn(c,e,0);
+  if public.ledger_combat_state(c)#>>'{turn,actor}' is distinct from dragon then raise exception 'Missing dragon in DM controls'; end if;
+  perform public.ledger_combat_command(c,e,'visibility',jsonb_build_object('id',dragon,'visible',true));
+  sheet_view:=public.ledger_player_combat_state(c,'dm-sheet');
+  if sheet_view#>>'{turn,actor}' is distinct from dragon or not (sheet_view->'entries' @> '[{"name":"Ancient Red Dragon"}]') then raise exception 'Failed to reveal dragon'; end if;
+  perform public.ledger_combat_command(c,e,'visibility',jsonb_build_object('id',dragon,'visible',false));
+  sheet_view:=public.ledger_player_combat_state(c,'dm-sheet');
+  if sheet_view is null or sheet_view::text like '%Ancient Red Dragon%' or sheet_view::text like '%'||dragon||'%'
+    or sheet_view#>>'{turn,round}' is distinct from '1' or sheet_view#>>'{turn,serial}' is distinct from '1'
+    or not (sheet_view->'entries' @> '[{"name":"Scout","initiative":5}]')
+    or not (sheet_view->'submittedCharacterIds' ? 'dm-sheet') then raise exception 'Incorrect initiative on DM-owned character sheet'; end if;
+  if public.ledger_player_combat_state(c,'sheet') is not null then raise exception 'Read from unowned sheet'; end if;
+end $;
 rollback;
