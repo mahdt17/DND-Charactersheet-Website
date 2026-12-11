@@ -62,9 +62,18 @@ try {
   await page.getByRole('region',{name:'Gloom Stalker combat'}).waitFor();
 
   await importCharacter('Fighter',3,'Battle Master');
-  await checkPicker('Fighter',['Battle Master','Champion','Cavalier'],['Samurai','Echo Knight']);
+  await checkPicker('Fighter',['Battle Master','Champion','Cavalier','Echo Knight'],['Samurai']);
   await page.getByRole('tab',{name:'Actions',exact:true}).click();
   await page.getByRole('region',{name:'Battle Master abilities',exact:true}).waitFor();
+
+  await importCharacter('Fighter',3,'Echo Knight');
+  await checkPicker('Fighter',['Echo Knight'],['Samurai'],'2014:subclass:fighter:echo-knight');
+  await page.getByRole('tab',{name:'Actions',exact:true}).click();
+  const echoes = page.getByRole('region',{name:'Echoes',exact:true}).filter({visible:true});
+  await echoes.waitFor();
+  await echoes.getByLabel('Confirm echo placement').check();
+  await echoes.getByRole('button',{name:'Manifest echo',exact:true}).click();
+  assert.match(await echoes.innerText(), /HP 1 \/ 1/);
 
   await importCharacter('Fighter',18,'Samurai');
   await page.getByRole('tab',{name:'Actions',exact:true}).click();
@@ -77,7 +86,7 @@ try {
   await checkPicker('Wizard',['Evoker'],['Bladesinging','Theurgy']);
 
   assert.deepEqual(errors,[]);
-  console.log('PASS built site releases Bladesinging, Gloom Stalker and Battle Master, preserves existing choices and keeps unfinished features disabled');
+  console.log('PASS built site releases Bladesinging, Gloom Stalker, Battle Master and Echo Knight, preserves existing choices and keeps unfinished features disabled');
 } finally {
   await browser.close();
   await new Promise(resolve => server.httpServer.close(resolve));
