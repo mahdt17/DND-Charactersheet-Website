@@ -9,6 +9,7 @@ const liveSubclassIds = new Set([
   "2014:subclass:wizard:bladesinging",
   "2014:subclass:ranger:gloom-stalker",
   "2014:subclass:fighter:battle-master",
+  "2014:subclass:fighter:echo-knight",
 ]);
 
 // Keep the full catalog available for development. Build the live application
