@@ -66,7 +66,17 @@ try {
   await page.getByRole('tab',{name:'Actions',exact:true}).click();
   await page.getByRole('region',{name:'Battle Master abilities',exact:true}).waitFor();
 
-  await importCharacter('Fighter',3,'Echo Knight');
+  await importCharacter('Fighter',2,'');
+  await page.getByRole('button',{name:'Level up',exact:true}).click();
+  await page.getByRole('button',{name:'Continue to level choices',exact:true}).click();
+  const levelNext = page.locator('.creation-footer').getByRole('button',{name:'Continue',exact:true});
+  await levelNext.click();
+  const levelPicker = page.getByLabel('Fighter subclass source',{exact:true});
+  await levelPicker.selectOption('2014:subclass:fighter:echo-knight');
+  assert.equal(await page.getByLabel('Subclass name',{exact:true}).inputValue(),'Echo Knight');
+  await levelNext.click();
+  await page.getByRole('button',{name:'Apply level up',exact:true}).click();
+  await page.locator('.sheet-identity').filter({hasText:'Fighter 3'}).waitFor();
   await checkPicker('Fighter',['Echo Knight'],['Samurai'],'2014:subclass:fighter:echo-knight');
   await page.getByRole('tab',{name:'Actions',exact:true}).click();
   const echoes = page.getByRole('region',{name:'Echoes',exact:true}).filter({visible:true});
