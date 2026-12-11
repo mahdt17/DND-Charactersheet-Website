@@ -40,6 +40,15 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Verify Echo Knight mechanics
+        run: node tests/echo-knight-companion.mjs
+
+      - name: Install Chromium for production browser tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify built-site subclass selection and gameplay
+        run: node tests/browser-priority-subclass-release.mjs
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
