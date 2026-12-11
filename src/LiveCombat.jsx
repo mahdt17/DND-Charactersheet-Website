@@ -79,7 +79,7 @@ export function PlayerCombat({combat,onRoll}){
     <button className="l-button primary" disabled={combat.busy||combat.submitted} onClick={onRoll}>
       {combat.submitted?'Initiative submitted':'Roll encounter initiative'}</button>
     {combat.error&&<p role="alert">{combat.error}</p>}
-    {combat.encounter.turn&&<TurnBanner turn={combat.encounter.turn} fallback="DM turn"/>}
+    {combat.encounter.turn?.actor&&<TurnBanner turn={combat.encounter.turn}/>}
     <InitiativeOrder encounter={combat.encounter}/>
   </section>;
 }
